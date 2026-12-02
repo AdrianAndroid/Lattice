@@ -6,3 +6,6 @@
 
 data/
 run/
+
+# 本地工具
+.myflicker/
