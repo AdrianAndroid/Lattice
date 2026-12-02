@@ -62,6 +62,14 @@
 
 **不要用 `latest` 标签。** 这是自建服务，升级要显式为之。
 
+### 当前已锁定
+
+| 组件 | submodule 指向 | 说明 |
+|---|---|---|
+| new-api | `AdrianAndroid/new-api` @ `v1.0.0-rc.52`（分支 `custom`） | 与线上 `newapi.zhaojian.xin` 同版本；`upstream` 已配置为 QuantumNous |
+| langfuse | `langfuse/langfuse` @ `v3.227.1`（detached，浅克隆） | 尚未 fork，可改 URL 切到自有 fork |
+| OpenViking | `AdrianAndroid/OpenViking` @ `1e21e53`（分支 `custom`） | `upstream` 已配置为 volcengine/openviking |
+
 ## 5. 端口分配
 
 | 端口 | 服务 | 说明 |

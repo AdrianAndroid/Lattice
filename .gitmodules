@@ -1,0 +1,11 @@
+[submodule "vendor/new-api"]
+	path = vendor/new-api
+	url = git@github.com:AdrianAndroid/new-api.git
+	branch = custom
+[submodule "vendor/openviking"]
+	path = vendor/openviking
+	url = git@github.com:AdrianAndroid/OpenViking.git
+	branch = custom
+[submodule "vendor/langfuse"]
+	path = vendor/langfuse
+	url = https://github.com/langfuse/langfuse.git

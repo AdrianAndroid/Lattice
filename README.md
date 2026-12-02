@@ -6,11 +6,11 @@
 
 ## 当前节点
 
-| 节点 | 角色 | 来源 |
-|---|---|---|
-| `vendor/new-api` | LLM 网关，对外统一模型名 `ark-code-latest` | fork of QuantumNous/new-api |
-| `vendor/langfuse` | trace 存储与检索，回答"这一次调用发生了什么" | fork of langfuse/langfuse |
-| `vendor/openviking` | 记忆与知识沉淀，回答"我们之前聊过什么" | fork of AdrianAndroid/OpenViking |
+| 节点 | 角色 | 来源 | 锁定 |
+|---|---|---|---|
+| `vendor/new-api` | LLM 网关，对外统一模型名 `ark-code-latest` | fork `AdrianAndroid/new-api`（上游 QuantumNous/new-api） | `v1.0.0-rc.52` · 分支 `custom` |
+| `vendor/langfuse` | trace 存储与检索，回答"这一次调用发生了什么" | 上游 `langfuse/langfuse`（尚未 fork） | `v3.227.1` · detached |
+| `vendor/openviking` | 记忆与知识沉淀，回答"我们之前聊过什么" | fork `AdrianAndroid/OpenViking`（上游 volcengine/openviking） | `1e21e53` · 分支 `custom` |
 | `collector` | **本仓库自研**，OTLP 收口 + 双路分发 | 本仓库 |
 
 `collector` 不是 OTel Collector 的替代品。它只做一件现成组件做不了的事：把 trace 语义翻译成记忆语义。
@@ -61,6 +61,27 @@ lattice/
 ├── openspec/     # 需求与规格
 └── scripts/      # 一次性运维脚本
 ```
+
+## 引入与升级
+
+克隆后必须初始化子模块，否则 `vendor/` 是空的：
+
+```bash
+git clone --recurse-submodules git@github.com:AdrianAndroid/Lattice.git
+# 已克隆过：
+git submodule update --init --recursive
+```
+
+升级上游是显式动作，不允许自动跟进：
+
+```bash
+cd vendor/new-api
+git fetch upstream --tags
+git rebase upstream/v1.0.0-rc.xx     # rebase，不 merge，保持补丁在顶部
+git push origin custom
+```
+
+规则：**只有 `new-api` 承载本地补丁**；另两个理论上保持零改动，submodule 只用来锁版本。第三方仓库一律用 tag 锁，禁止跟随默认分支。
 
 ## 状态
 
