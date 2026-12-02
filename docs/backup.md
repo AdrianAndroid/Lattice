@@ -46,6 +46,25 @@ systemctl list-timers | grep lattice
 
 **口令必须存进密码管理器。** 只存在这台机器上，等于备份和密钥一起丢。
 
+## Langfuse 特别说明
+
+Langfuse **没有**任何"备份到 GitHub"的原生功能，官方只给自建的备份建议（`langfuse.com/self-hosting/configuration/backups`）。四个有状态组件各自的正确做法：
+
+| 组件 | 存什么 | 备份方式 | 我们做不做 |
+|---|---|---|---|
+| Postgres | 用户、项目、API Key、Prompt 版本、评分、数据集 | `pg_dump -Fc` | ✅ 每天（`LANGFUSE_PG_DSN`） |
+| ClickHouse | trace / observation 明细 | `BACKUP DATABASE ... TO S3(...)` 或 `clickhouse-backup` | ❌ 不备份 |
+| MinIO | 原始事件载荷、媒体附件 | `mc mirror` 到另一个 S3 | ⏸ 有媒体再开 |
+| Redis | 队列与缓存 | 不备份 | ❌ |
+
+三个容易踩的点：
+
+1. **只留 Postgres dump 不够，必须同时留 `.env`**。Langfuse 用 `ENCRYPTION_KEY` / `SALT` 加密库里的敏感字段，没有这两个值，dump 恢复出来也读不了 API Key。`.env` 要进 `EXTRA_FILES`。
+2. **`pg_dump` 版本必须 ≥ 服务端版本**。compose 默认 Postgres 17，用 `postgres:17` 的客户端导，别用系统自带的旧版。
+3. **ClickHouse 不备份的话，磁盘会一直涨**。数据保留期在 OSS 版属于企业版特性，没有 license 时 trace 永久保留，只能靠磁盘告警兜底。这是刻意的取舍：trace 是"当天或本周要查"的冷数据，长期价值已经由 OpenViking 那侧的记忆沉淀承担。
+
+结论：Langfuse 这一侧备份的是"能重建整个实例的骨架"（Postgres + `.env`），不是"所有历史 trace"。前者几十 MB，后者会炸仓库。
+
 ## 恢复
 
 ```bash
