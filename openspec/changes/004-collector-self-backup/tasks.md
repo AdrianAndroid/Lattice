@@ -1,63 +1,50 @@
-# 任务：collector 自带备份
+# 任务：collector 里的备份开关
 
-按顺序执行，每步独立可验证。**当前全部未开始，且必须等 002 的骨架先跑通。**
+全部是**新增文件**，不改 002 已有的任何一行。**当前未开始。**
 
-## 1. WAL 基础
+## 1. 配置
 
-- [ ] `internal/wal/record.go`：`[len][crc32c][seq][payload]` 编解码
-- [ ] `internal/wal/segment.go`：段文件创建、追加、seal、按 `min_unacked_seq` 回收
-- [ ] `internal/wal/replay.go`：顺序回放，断口处静默截断
-- [ ] `internal/wal/meta.go`：`meta.json` 合并写（1s 延迟）、配置指纹
+- [ ] `internal/config` 增加四个字段：`AdminToken`、`BackupScript`、`BackupConf`、`BackupTimeout`
+- [ ] 校验：`BackupScript` 非空但文件不存在时，启动只打警告，不阻止启动
 
-**验证**：单测写入 1000 条 → 回放 1000 条；末尾截 3 字节 → 回放 999 条且不报错。
+**验证**：不设 token 时启动，日志里有一条「admin 端点未启用」。
 
-## 2. 接入接收路径
+## 2. Runner
 
-- [ ] `ingest/handler.go`：解包成功后先 `wal.Append` 再返 200
-- [ ] `LATTICE_WAL_MODE` 三档（off/segment/always）落地，`off` 走原内存队列
-- [ ] 转发 worker 改为「从 WAL 读 → 发送 → ack 推进 `min_unacked_seq`」
+- [ ] `internal/admin/backup/runner.go`：单飞锁、`exec.CommandContext`、`Setpgid`、64 KiB 环形缓冲
+- [ ] 退出码映射：0 → `success`，其余 → `failed`（不翻译具体含义）
+- [ ] 超时后杀进程组，返回 `failed` 并记 `timeout` 原因
 
-**验证**：`mode=segment` 下接收 P99 与 002 基线对比，增幅 < 0.2ms；`kill -9` 后重启能补发。
+**验证**：假脚本 `sleep 999` + 1s 超时，进程组无残留（`ps` 里查不到）。
 
-## 3. 死信
+## 3. HTTP 层
 
-- [ ] `internal/dlq`：重试 3 次或超 24h 移入 `dead/<date>/`
-- [ ] `collector dlq list|requeue|purge` 子命令
-- [ ] 死信条数进 `/metrics`
+- [ ] `internal/admin/backup/handler.go`：三个端点，token 校验，Origin 同源校验
+- [ ] 未配 token 时完全不注册路由
+- [ ] 脚本缺失 → 503 且 body 带期望路径
 
-**验证**：停掉 Langfuse 打 500 条，全部进死信；恢复后 `requeue` 能补发且不重复。
+**验证**：`curl -i` 逐条核对 202 / 409 / 401 / 403 / 503 / 404。
 
-## 4. 冻结与打包
+## 4. 页面
 
-- [ ] `internal/backup/freeze.go`：写锁切 active 段，微秒级
-- [ ] `internal/backup/pack.go`：tar → age → tmp → fsync → rename
-- [ ] `manifest.json` 生成，字段对齐 003（`component`/`profile`/`wal`/`dead_letters`）
+- [ ] `internal/admin/backup/page.go`：内联 HTML + CSS + 20 行 JS，按钮 + 2s 轮询
+- [ ] 失败时展开 `tail`，不折叠
 
-**验证**：并发写入下触发冻结，包内 `first_seq`/`last_seq` 与 `meta.json` 自洽。
+**验证**：浏览器实际点一次，能看到退出码和最后几行日志。
 
-## 5. Sink 与调度
+## 5. 联调
 
-- [ ] `Sink` 接口 + `local` 实现
-- [ ] `git` 实现（复用 003 的 remote，前缀 `collector/`）
-- [ ] 调度器：按 `LATTICE_BACKUP_AT`（默认 07:30）触发 + `SIGUSR1` 手动触发
-- [ ] 失败重试 3 次退避，磁盘 1.2 倍预检，`/health` 三个新字段
+- [ ] 指向真实的 `scripts/backup/lattice-backup.sh`，用 `DRY_RUN=1` 跑一次
+- [ ] 备份运行中并发压 `POST /v1/traces`，P99 与基线对比
 
-**验证**：本地裸仓库跑通 push；断开远端后本地 outbox 保留，下次连上补推。
+**验收门槛**：`proposal.md` 五条全过。
 
-## 6. 恢复
+## 6. 收尾
 
-- [ ] `collector restore <bundle>`：解包 → 校验 sha256 → 回放到 `wal/` → 启动续传
-- [ ] 从零恢复一次，Langfuse 侧按 trace_id 去重后计数与原发送一致
-
-**验收门槛**：`proposal.md` 五条全部满足，尤其第 1、2 条。
-
-## 7. 收尾
-
-- [ ] `docs/backup.md` 增一节「collector 自备份」，写清它和 003 的分工
-- [ ] ADR 补一条：为什么推翻 002 的「不做持久化队列」
-- [ ] `002/tasks.md` 末尾加一行指向 004
+- [ ] `docs/backup.md` 加一节「网页按钮」，写清 token 怎么设、为什么默认关闭
+- [ ] `vendor` 无关；`deploy/systemd` 给 collector 单元补 `PATH` 说明
 - [ ] 提交后推送
 
-## 明确不做（本变更内）
+## 明确不做
 
-Langfuse/OpenViking 的服务端备份（003 的事）、S3 sink、在线查询 WAL、多副本协商。
+WAL、持久化队列、备份逻辑搬迁、S3、权限体系、历史记录列表。
