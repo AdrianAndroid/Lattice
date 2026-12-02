@@ -212,3 +212,42 @@ sudo tc qdisc add dev lo root netem delay 30ms 10ms loss 1%
 - 不做域名，全部走 `192.168.2.x`，明文 HTTP。
 - Langfuse 明文 prompt 的 TTL 与磁盘估算**仍然空缺**，是复用 MinIO 的前置条件。
 - 本机 new-api 的数据库**无备份**，回滚等于删卷重建（见变更 006）。
+
+## 10. shuttle 实际运行形态（2026-12-02 已落地）
+
+### 10.1 两个端口
+
+| 端口 | 用途 | 暴露 |
+| --- | --- | --- |
+| `8099` | OTLP/HTTP 采集，只挂 `/v1/traces` 与 `/health` | 内网，new-api 直连 |
+| `8098` | 面板 `/`、`/metrics`、`/api/snapshot`、`/api/logs`、`/health` | 内网，浏览器直开 |
+
+**为什么不合并成一个端口**：采集口无鉴权，面板要给人看。一旦合并，任何"为了打开面板"做的反代都会顺带把无鉴权写入口暴露到那个反代能到的地方。分开之后，面板可以独立加 token（`LATTICE_UI_TOKEN`）、独立挂反代，采集口永远只在容器网络里。
+
+### 10.2 容器
+
+- 镜像双 target：`prod`（静态二进制 + alpine，非 root 10001，只读根文件系统）、`dev`（golang 镜像 + `go run`，源码挂载改完即生效）。
+- 健康检查用镜像自带的 `shuttle healthcheck` 子命令，不依赖 curl —— 精简镜像里没有 curl 是常态。
+- 构建不依赖代理：`GOPROXY=https://goproxy.cn,direct`，基础镜像走台式机已配的 `docker.1ms.run` 等镜像源。
+
+### 10.3 实测结论（台式机 192.168.2.2）
+
+| 场景 | 结果 |
+| --- | --- |
+| 正常转发 | `received` 与 `forwarded_ok` 同步增长，Langfuse 里 `sessionId` 正确聚合成会话，`gen_ai.*` 属性原样保留 |
+| 停掉 Langfuse | 三个请求全部返 **200**；`forwarded_failed` +3，下游状态 2 次失败后转 `dead`，`/health` 仍 200 |
+| 恢复 Langfuse | 连续 2 次成功后状态自动回 `alive`，无需重启 shuttle |
+| 退出 | 503 → 关 listener → 冲刷队列，在途批次不丢 |
+
+**未做**：`tc netem` 抖动与丢包下的 2s 超时行为、长时间压测下的内存曲线。这两项在压测变更（001）里做。
+
+### 10.4 起停
+
+```bash
+cd ~/code/lattice/shuttle/deploy/compose
+docker compose up -d --build     # 首次或改代码后
+docker compose logs -f           # 日志（同时可在面板上看）
+docker compose down
+```
+
+Langfuse 那套在 `/data/lattice/langfuse/docker-compose.yml`，独立起停，互不影响。首次启动时 web 会跑 425 条迁移，约 1–2 分钟；**迁移中途被杀会留下 failed migration，只能清库重来**（测试环境可直接 `rm -rf pgdata`）。
