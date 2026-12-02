@@ -4,7 +4,7 @@
 
 - [x] 建仓库、目录、文档
 - [x] 关联 `git@github.com:AdrianAndroid/Lattice.git`
-- [x] fork 三个上游到 `AdrianAndroid/<repo>`，建 `custom` 分支
+- [x] fork 三个上游到 `AdrianAndroid/<repo>`，建 `lattice` 分支
 - [x] submodule 引入 `vendor/new-api`、`vendor/langfuse`、`vendor/openviking`
 
 ## 2. collector

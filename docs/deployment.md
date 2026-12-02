@@ -66,9 +66,9 @@
 
 | 组件 | submodule 指向 | 说明 |
 |---|---|---|
-| new-api | `AdrianAndroid/new-api` @ `v1.0.0-rc.52`（分支 `custom`） | 与线上 `newapi.zhaojian.xin` 同版本；`upstream` 已配置为 QuantumNous |
-| langfuse | `AdrianAndroid/langfuse` @ `v3.227.1`（分支 `custom`，浅克隆） | `upstream` 已配置为 langfuse/langfuse；浅克隆，升级前需 `git fetch --unshallow` |
-| OpenViking | `AdrianAndroid/OpenViking` @ `1e21e53`（分支 `custom`） | `upstream` 已配置为 volcengine/openviking |
+| new-api | `AdrianAndroid/new-api` @ `v1.0.0-rc.52`（分支 `lattice`） | 与线上 `newapi.zhaojian.xin` 同版本；`upstream` 已配置为 QuantumNous |
+| langfuse | `AdrianAndroid/langfuse` @ `v3.227.1`（分支 `lattice`，浅克隆） | `upstream` 已配置为 langfuse/langfuse；浅克隆，升级前需 `git fetch --unshallow` |
+| OpenViking | `AdrianAndroid/OpenViking` @ `1e21e53`（分支 `lattice`） | `upstream` 已配置为 volcengine/openviking |
 
 ## 5. 端口分配
 

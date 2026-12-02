@@ -1,12 +1,12 @@
 [submodule "vendor/new-api"]
 	path = vendor/new-api
 	url = git@github.com:AdrianAndroid/new-api.git
-	branch = custom
+	branch = lattice
 [submodule "vendor/openviking"]
 	path = vendor/openviking
 	url = git@github.com:AdrianAndroid/OpenViking.git
-	branch = custom
+	branch = lattice
 [submodule "vendor/langfuse"]
 	path = vendor/langfuse
 	url = git@github.com:AdrianAndroid/langfuse.git
-	branch = custom
+	branch = lattice

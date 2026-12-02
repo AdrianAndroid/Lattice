@@ -78,7 +78,7 @@ git submodule update --init --recursive
 cd vendor/new-api
 git fetch upstream --tags
 git rebase upstream/v1.0.0-rc.xx     # rebase，不 merge，保持补丁在顶部
-git push origin custom
+git push origin lattice
 ```
 
 规则：**只有 `new-api` 承载本地补丁**；另两个理论上保持零改动，submodule 只用来锁版本。第三方仓库一律用 tag 锁，禁止跟随默认分支。
