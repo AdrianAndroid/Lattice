@@ -47,6 +47,7 @@
 | [docs/architecture.md](docs/architecture.md) | 架构全貌、非阻塞机制、探活模型、降级矩阵 |
 | [docs/deployment.md](docs/deployment.md) | 拓扑、端口、域名、隧道、版本要求 |
 | [docs/roadmap.md](docs/roadmap.md) | 分阶段实施与验收标准 |
+| [docs/backup.md](docs/backup.md) | 备份与恢复：装什么、怎么恢复、边界在哪 |
 | [docs/decisions/](docs/decisions/) | 架构决策记录（ADR） |
 | [openspec/](openspec/) | 需求与规格，先写变更再实施 |
 

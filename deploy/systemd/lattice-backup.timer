@@ -1,0 +1,14 @@
+[Unit]
+Description=每天 07:00 触发 Lattice 备份（台式机 06:00 开机之后）
+
+[Timer]
+# 台式机 00:00–06:00 关机，只能排在开机之后
+OnCalendar=*-*-* 07:00:00
+# 整夜关机时，开机后补跑一次
+Persistent=true
+# 错开开机时的其他 IO
+RandomizedDelaySec=900
+Unit=lattice-backup.service
+
+[Install]
+WantedBy=timers.target

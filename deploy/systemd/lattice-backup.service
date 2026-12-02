@@ -1,0 +1,17 @@
+[Unit]
+Description=Lattice 数据备份（OpenViking / Langfuse / 配置 → 私有 GitHub 仓库）
+Documentation=file:///home/zhaojian/lattice/docs/backup.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=zhaojian
+Group=zhaojian
+# 配置里含口令，EnvironmentFile 需要 600 权限
+EnvironmentFile=/home/zhaojian/.config/lattice/backup.env
+ExecStart=/home/zhaojian/lattice/scripts/backup/lattice-backup.sh
+TimeoutStartSec=30min
+# 失败不自动重启：备份失败通常是后端没起来，重试没有意义，留给下一次定时
+Nice=10
+IOSchedulingClass=idle
