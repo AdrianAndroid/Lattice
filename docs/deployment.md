@@ -320,3 +320,41 @@ https://shuttle.zhaojian.xin  -u zhaojian:zhaojian → 200，/api/snapshot 返�
 https://langfuse.zhaojian.xin    → 200；NextAuth 登录 302 + session-token，/project/lattice-shuttle/traces 200
 https://langfuse.zhaojian.xin/api/public/traces  → 真实 trace（Basic: pk-lf-lattice / sk-lf-lattice）
 ```
+
+## 13. OpenViking 双写（shuttle 第二路下游）
+
+shuttle 现在有两路下游：Langfuse（原始 OTLP 透传）+ OpenViking（每条 span 落一份资源）。
+
+### 13.1 拓扑与配置
+
+```
+new-api(阿里云) --OTLP/JSON--> shuttle(台式机 :8099) --+--> Langfuse  :3001  /api/public/otel/v1/traces
+                                                    +--> OpenViking :1933 /api/v1/content/write
+```
+
+shuttle 侧环境变量（`deploy/shuttle.env`，不入库）：
+
+| 变量 | 值 |
+| --- | --- |
+| `OPENVIKING_URL` | `http://192.168.2.2:1933` |
+| `OPENVIKING_API_KEY` | 用户 key（**root key 不能访问数据接口**，会报 `PERMISSION_DENIED`） |
+| `OPENVIKING_URI_PREFIX` | `viking://resources/lattice/traces` |
+| `OPENVIKING_PROCESSING_MODE` | `vectors_only` |
+| `OPENVIKING_WAIT` | `false` |
+
+资源路径：`viking://resources/lattice/traces/<UTC 日期>/<traceId>-<spanId>-<spanName>.md`，正文只有元数据（model、usage、group、token/user/channel、延迟、状态），不含 prompt 与回答正文。
+
+### 13.2 两个必须知道的坑
+
+- **OTLP/JSON 的 traceId 是十六进制字符串**，而 `protojson` 把 `bytes` 字段按 base64 解，直接解会得到错的 id；shuttle 这一路对手写 JSON 解析，protobuf 输入仍走 `proto.Unmarshal`。
+- **自激回路**：OpenViking 的文本嵌入走 `https://newapi.zhaojian.xin/v1`，如果把它自己的 embedding 调用也写成资源，就会「写一条 → 嵌一次 → 产生新 span → 再写」无限放大。shuttle 按模型名过滤 `embedding`/`embed` 的 span，只对非嵌入调用落库。
+
+### 13.3 验证（真实流量）
+
+```
+POST https://newapi.zhaojian.xin/v1/chat/completions（云端令牌 + ark-code-latest）→ 200
+shuttle /api/snapshot → exporters: langfuse 22/0 · openviking 1/0
+Langfuse  /api/public/traces → chat ark-code-latest，sessionId=lattice-final-check
+OpenViking fs/ls viking://resources/lattice/traces/2026-12-02 → <trace>-<span>-chat-ark-code-latest.md（609B）
+资源数在 50s 内保持稳定，确认回路已断
+```
