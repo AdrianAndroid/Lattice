@@ -285,3 +285,38 @@ Langfuse 那套在 `/data/lattice/langfuse/docker-compose.yml`，独立起停，
 - 源码目录不是 git 仓库（容器里挂载卷）时要加 `-buildvcs=false`，否则报 `error obtaining VCS status`。
 - 容器 `newapi-dev` 默认命令是 `sleep infinity`，Go 与 GOPROXY 都在环境里，`docker exec ... sh -c "go build ..."` 即可；**不要用 `bash -lc`**，登录 shell 会把 PATH 冲掉。
 - 渠道若直接写库，`abilities` 表必须同步插入，否则 `InitChannelCache` 会 panic（`assignment to entry in nil map`）。
+
+---
+
+## 12 公网域名（2026-12-03）
+
+三个域名都指向阿里云 ECS `8.152.204.58`，ECS 上由 openresty（443，配置在 `/opt/1panel/www/conf.d/`）反代到 frp 隧道端口，再回到台式机。仓库 `deploy/aliyun/` 里存了站点配置原件。
+
+| 域名 | 反代目标 | 鉴权 |
+| --- | --- | --- |
+| `shuttle.zhaojian.xin` | 阿里云 `127.0.0.1:50002` → 台式机 `8098` | HTTP Basic `zhaojian` / `zhaojian`（面板本身 `auth=false`，靠 nginx 兜住） |
+| `langfuse.zhaojian.xin` | 阿里云 `127.0.0.1:50003` → 台式机 `3001` | Langfuse 自带登录（`admin@lattice.local` / `lattice12345`） |
+| `openviking.zhaojian.xin` | 阿里云 `127.0.0.1:50001` → 台式机 `1933` | Studio 走 Basic Auth，`/api`、`/mcp` 走 api_key（沿用旧配置） |
+
+### 12.1 新增一条隧道的固定动作
+
+1. 台式机 `frpc.toml` 加代理段（`localPort` 指向本机服务，`remotePort` 取 5000x），`docker restart frpc`；
+2. ECS 上 `certbot certonly --standalone -d <域名> --pre-hook "docker stop nginx" --post-hook "docker start nginx"`；
+3. deploy hook 拷证书到 `/opt/1panel/apps/openresty/openresty/conf/ssl/<名>/` 并 reload openresty；
+4. 写 `/opt/1panel/www/conf.d/<域名>.conf`（443）与 `/opt/nginx/conf.d/<域名>.conf`（80 → 301）；
+5. 把隧道端口加进 `/etc/systemd/system/lattice-tunnel-fw.service`，只允许 `127.0.0.1` 访问。
+
+### 12.2 两个坑
+
+- **`NEXTAUTH_URL` 必须是公网域名**。原来写的是 `http://192.168.2.2:3001`，从公网登录会在回调时跳回内网 IP；已改成 `https://langfuse.zhaojian.xin` 并重建 `langfuse-web`/`langfuse-worker`（`/data/lattice/langfuse/docker-compose.yml`）。
+- 台式机上 `docker compose up -d lf-web` 报 `no such service`——服务名是 `langfuse-web`，且 `NEXTAUTH_URL` 改完要连带 worker 一起 recreate。
+
+### 12.3 验证（本机公网侧实测）
+
+```
+http://shuttle.zhaojian.xin      → 301
+https://shuttle.zhaojian.xin     → 401（无 Basic）
+https://shuttle.zhaojian.xin  -u zhaojian:zhaojian → 200，/api/snapshot 返回真实计数
+https://langfuse.zhaojian.xin    → 200；NextAuth 登录 302 + session-token，/project/lattice-shuttle/traces 200
+https://langfuse.zhaojian.xin/api/public/traces  → 真实 trace（Basic: pk-lf-lattice / sk-lf-lattice）
+```
