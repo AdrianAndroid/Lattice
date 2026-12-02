@@ -4,18 +4,18 @@
 
 ## 1. 进程形态
 
-单二进制、无状态、零本地文件。启动只读环境变量，退出不留痕迹。
+单二进制、无状态、零本地文件。启动只读环境变量，退出不留痕迹。**两条 listener，端口不共用。**
 
 ```
-listener (:8099)
-  ├─ GET  /health   → 200/503 + JSON
-  ├─ GET  /metrics  → 文本计数
-  └─ POST /v1/traces
-        │ 解包校验（同步，只为判断 400/200）
-        │ 入队（非阻塞，满了丢）
-        ▼
-    有界队列 ──▶ N 个 worker ──▶ Langfuse OTLP
+ingest :8099                        ui :8098
+├─ POST /v1/traces                  ├─ GET /health
+│    解包校验（同步，只为判 400/200）  ├─ GET /metrics
+│    入队（非阻塞，满了丢）            └─ GET /api/snapshot   ← 005 填内容
+▼
+有界队列(2048) ──▶ 2 worker ──▶ Langfuse OTLP
 ```
+
+**为什么要分开**：`/v1/traces` 无鉴权，是给 new-api 直连的；UI 与 `/metrics` 要给人看，将来可能挂反代。共用一个端口意味着“为了打开面板做的任何反代或 `0.0.0.0` 绑定”，都会顺带把无鉴权写入口拖到公网（`deployment.md` §8.1）。002 只拆端口、不填页面，页面留给 005。
 
 关键点：**接收与转发之间必须有一道队列**。没有队列就只能是"收到即转发"，Langfuse 慢 2 秒，发送方的 `POST` 就挂 2 秒——这等于把旁路的故障重新拉回上游。这是 002 唯一不能省的结构。
 
@@ -41,12 +41,13 @@ shuttle/
 
 | 环境变量 | 缺省 | 说明 |
 |---|---|---|
-| `LATTICE_LISTEN` | `:8099` | 监听地址 |
+| `LATTICE_LISTEN` | `:8099` | 采集监听地址 |
+| `LATTICE_UI_LISTEN` | `:8098` | 面板与 `/metrics` 监听地址 |
 | `LANGFUSE_OTLP_URL` | 空 | 为空则该路不注册，只收不发（便于先验证接收） |
 | `LANGFUSE_PUBLIC_KEY` | 空 | Basic Auth 用户名 |
 | `LANGFUSE_SECRET_KEY` | 空 | Basic Auth 密码 |
 | `LATTICE_UPSTREAM_TIMEOUT` | `2s` | 单次导出超时 |
-| `LATTICE_QUEUE_SIZE` | `1024` | 有界队列容量 |
+| `LATTICE_QUEUE_SIZE` | `2048` | 有界队列容量，与 SDK 默认一致 |
 | `LATTICE_WORKERS` | `2` | worker 数 |
 | `LATTICE_SHUTDOWN_GRACE` | `5s` | SIGTERM 后冲刷上限 |
 
@@ -106,9 +107,9 @@ SIGTERM
 
 ## 8. 待定项（打磨需求时逐条拍板）
 
-1. **模块路径**。`github.com/adrianandroid/lattice/shuttle` 是我的默认，也可以整个仓库只用一个 module（`go.work` 或 shuttle 直接在根）。倾向独立 module：shuttle 不依赖 Lattice 其他代码，独立 module 能让 `go mod tidy` 互不干扰。
+1. ~~**模块路径**~~ **已定（2026-12-02）：独立 module**，`github.com/adrianandroid/lattice/shuttle`。shuttle 不依赖 Lattice 其他代码，独立 module 让 `go mod tidy` 互不干扰。Go 版本 `go 1.26` + `toolchain go1.27.1`，前者对齐 new-api，后者锁住本机构建。
 2. **`/metrics` 是否引 Prometheus client**。手写六个计数器输出约 40 行；引 client_golang 多一个依赖树。倾向手写——只有六个数字，格式稳定。
-3. **队列容量 1024 还是 2048**。ADR-002 写 1024，`architecture.md` 引用 SDK 默认 2048。002 先定 1024，需在 ADR 里补一句覆盖理由，否则文档继续自相矛盾。
+3. ~~**队列容量 1024 还是 2048**~~ **已定（2026-12-02）：2048，2 个 worker**。与 OTel SDK 默认一致，ADR-002 已同步修订，两处口径的矛盾消失。
 4. **是否收 OTLP JSON**。new-api 走 proto，JSON 只为手工 `curl` 调试方便。可以只做 proto + 一个 `scripts/send-span.sh` 走 proto，省一条代码路径。
 5. **Langfuse 鉴权用哪套 key**。`pk-lf-*`/`sk-lf-*` 来自项目设置；`deployment.md` 提到 `openviking.zhaojian.xin` 的 basic auth 是另一套，别混。
 6. **失败要不要重试**。重试的价值在于应对瞬时抖动，但下游是每天关机 6 小时的台式机，"抖动"其实是常态。倾向不重试、只计数，把重试留给阶段 3 的批量记忆写入。

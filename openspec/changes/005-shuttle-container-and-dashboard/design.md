@@ -23,7 +23,7 @@ gcr.io/distroless/static:nonroot   ← 无 shell、无包管理器、UID 65532
 | `read_only` | `true` | 服务不写盘，只读根文件系统是最强的不写盘证明 |
 | `security_opt` | `no-new-privileges` | |
 | `cap_drop` | `ALL` | 只要监听高位端口 |
-| `mem_limit` | `128m` | 队列 1024 × 典型 body，留足余量 |
+| `mem_limit` | `128m` | 队列 2048 × 典型 body，留足余量 |
 | `restart` | `unless-stopped` | |
 | `tmpfs` | `/tmp:size=8m` | 少数库的临时目录需求 |
 

@@ -20,7 +20,7 @@
 
 ## 3. 队列与分发
 
-- [ ] 有界 channel + worker 池，入队非阻塞，满即 `dropped++`
+- [ ] 有界 channel（2048）+ 2 个 worker，入队非阻塞，满即 `dropped++`
 - [ ] `internal/route`：exporter 接口 + 注册表，阶段 1 只注册 Langfuse
 - [ ] 关闭流程：503 → 停 listener → 冲刷 → 5s 兜底
 
@@ -37,7 +37,8 @@
 ## 5. 端到端验收
 
 - [ ] `scripts/send-span.sh`：发一个带 `gen_ai.*` 属性的最小 span
-- [ ] 本地起 Langfuse（或指向线上 `langfuse.zhaojian.xin`），跑脚本，界面能看到
+- [ ] 本地 docker 起全套 Langfuse（Postgres + ClickHouse + Redis + MinIO），跑脚本，界面能看到
+- [ ] 本地 Langfuse 用 `deploy/compose/langfuse.yml` 固定版本，避免“换个版本行为就变”
 - [ ] 断网 / 停 Langfuse 后重跑，`/health` 仍 200，计数正确，内存平稳
 
 **验收门槛**：`proposal.md` 的四条全部满足。任一条不满足即不算完成。
@@ -45,7 +46,8 @@
 ## 6. 收尾
 
 - [ ] `docs/deployment.md` 补 shuttle 的启动参数与端口说明
-- [ ] ADR 补一条：队列容量为什么是 1024（解决 002 与 001 的口径冲突）
+- [x] ADR-002 修订：队列容量沿用 2048，与 SDK 默认一致（口径冲突已解）
+- [ ] `docs/deployment.md` 补 8098 端口与“为什么不能与 8099 合并”
 - [ ] 提交后推送，不留本地
 
 ## 明确不做（本变更内）

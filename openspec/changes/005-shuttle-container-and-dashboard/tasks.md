@@ -11,13 +11,13 @@
 
 **验证**：`docker images` 看体积；`docker run --rm shuttle:dev healthcheck; echo $?` 为 0。
 
-## 2. 双端口拆分
+## 2. 端口（002 已拆好，本变更只做验证）
 
-- [ ] `LATTICE_UI_LISTEN`（缺省 `:8098`）与 `LATTICE_LISTEN`（`:8099`）分离，两条 listener 各自独立
-- [ ] ingest listener 只挂 `/v1/traces`；UI listener 只挂 `/`、`/metrics`、`/api/snapshot`、`/health`
-- [ ] `/health` 两个 listener 都可用（探活不该被 UI 端口影响）
+- [x] 两条 listener 已在 002 拆开：`:8099` 只挂 `/v1/traces` 与 `/health`，`:8098` 挂 `/health`、`/metrics`、`/api/snapshot`
+- [ ] 回归验证：`:8099` 上访问 `/` 返 404；`:8098` 上 POST `/v1/traces` 返 404
+- [ ] 容器端口映射写成 `127.0.0.1:8099:8099` 与 `192.168.2.2:8098:8098`
 
-**验证**：`:8099` 上访问 `/` 返 404；`:8098` 上 POST `/v1/traces` 返 404。
+**验证**：从局域网另一台机器连宿主 `8099` 超时、连 `8098` 成功。
 
 ## 3. 面板
 
