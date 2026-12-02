@@ -1,4 +1,4 @@
-# 设计：collector 骨架
+# 设计：shuttle 骨架
 
 原理与取舍见 `docs/architecture.md`。本文只写落地形态。**这是计划稿，未写一行代码。**
 
@@ -22,9 +22,9 @@ listener (:8099)
 ## 2. 目录
 
 ```
-collector/
-├── go.mod                          module github.com/adrianandroid/lattice/collector
-├── cmd/collector/main.go           组装：config → server → 优雅关闭
+shuttle/
+├── go.mod                          module github.com/adrianandroid/lattice/shuttle
+├── cmd/shuttle/main.go           组装：config → server → 优雅关闭
 ├── internal/config/config.go       环境变量 → 结构体，缺省值集中
 ├── internal/ingest/handler.go      POST /v1/traces
 ├── internal/ingest/decode.go       protobuf / JSON 双解码 + 基本校验
@@ -88,9 +88,9 @@ x-langfuse-ingestion-version: 4
 }
 ```
 
-- **恒 200**，即使下游全挂。下游挂不是 collector 挂，混为一谈会让上游把局部故障放大成全局静默（`architecture.md` §6）。
+- **恒 200**，即使下游全挂。下游挂不是 shuttle 挂，混为一谈会让上游把局部故障放大成全局静默（`architecture.md` §6）。
 - 关闭中返回 503，让上游停止投递。
-- `downstream` 状态来自最近 N 次导出的成败，不额外发探测请求——collector 不需要主动探 Langfuse，它的导出本身就是探测。
+- `downstream` 状态来自最近 N 次导出的成败，不额外发探测请求——shuttle 不需要主动探 Langfuse，它的导出本身就是探测。
 
 ## 7. 优雅关闭
 
@@ -106,7 +106,7 @@ SIGTERM
 
 ## 8. 待定项（打磨需求时逐条拍板）
 
-1. **模块路径**。`github.com/adrianandroid/lattice/collector` 是我的默认，也可以整个仓库只用一个 module（`go.work` 或 collector 直接在根）。倾向独立 module：collector 不依赖 Lattice 其他代码，独立 module 能让 `go mod tidy` 互不干扰。
+1. **模块路径**。`github.com/adrianandroid/lattice/shuttle` 是我的默认，也可以整个仓库只用一个 module（`go.work` 或 shuttle 直接在根）。倾向独立 module：shuttle 不依赖 Lattice 其他代码，独立 module 能让 `go mod tidy` 互不干扰。
 2. **`/metrics` 是否引 Prometheus client**。手写六个计数器输出约 40 行；引 client_golang 多一个依赖树。倾向手写——只有六个数字，格式稳定。
 3. **队列容量 1024 还是 2048**。ADR-002 写 1024，`architecture.md` 引用 SDK 默认 2048。002 先定 1024，需在 ADR 里补一句覆盖理由，否则文档继续自相矛盾。
 4. **是否收 OTLP JSON**。new-api 走 proto，JSON 只为手工 `curl` 调试方便。可以只做 proto + 一个 `scripts/send-span.sh` 走 proto，省一条代码路径。

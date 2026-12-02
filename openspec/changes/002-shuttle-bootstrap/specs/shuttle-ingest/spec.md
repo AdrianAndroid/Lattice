@@ -2,7 +2,7 @@
 
 ### Requirement: OTLP 接收
 
-collector SHALL 在 `POST /v1/traces` 上接收 OTLP/HTTP 负载，并在成功解码后立即返回 200，不得等待下游导出完成。
+shuttle SHALL 在 `POST /v1/traces` 上接收 OTLP/HTTP 负载，并在成功解码后立即返回 200，不得等待下游导出完成。
 
 #### Scenario: 正常接收
 - **WHEN** 发送合法的 `application/x-protobuf` OTLP 请求且队列未满
@@ -21,7 +21,7 @@ collector SHALL 在 `POST /v1/traces` 上接收 OTLP/HTTP 负载，并在成功�
 
 ### Requirement: 丢弃不反压
 
-collector SHALL 在队列满时丢弃新批次并返回 200，SHALL NOT 以 429/503 让发送方重试。
+shuttle SHALL 在队列满时丢弃新批次并返回 200，SHALL NOT 以 429/503 让发送方重试。
 
 #### Scenario: 队列已满
 - **WHEN** 队列容量耗尽且仍有新请求到达
@@ -31,7 +31,7 @@ collector SHALL 在队列满时丢弃新批次并返回 200，SHALL NOT 以 429/
 
 ### Requirement: 原样转发
 
-collector SHALL 将收到的负载字节原样转发给 Langfuse，不得重新序列化。
+shuttle SHALL 将收到的负载字节原样转发给 Langfuse，不得重新序列化。
 
 #### Scenario: 字节保真
 - **WHEN** 转发任意合法 OTLP 负载
@@ -59,7 +59,7 @@ collector SHALL 将收到的负载字节原样转发给 Langfuse，不得重新�
 
 ### Requirement: 优雅关闭
 
-collector SHALL 在收到 SIGTERM 后冲刷在途批次，最长等待 5 秒，随后退出且退出码为 0。
+shuttle SHALL 在收到 SIGTERM 后冲刷在途批次，最长等待 5 秒，随后退出且退出码为 0。
 
 #### Scenario: 在途批次
 - **WHEN** 关闭时队列非空

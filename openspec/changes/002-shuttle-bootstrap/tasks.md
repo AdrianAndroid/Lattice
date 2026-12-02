@@ -1,12 +1,12 @@
-# 任务：collector 骨架
+# 任务：shuttle 骨架
 
 按顺序执行，每步都能独立验证。**当前全部未开始。**
 
 ## 1. 骨架
 
-- [ ] `collector/go.mod`：module 路径、Go 版本与 new-api 对齐（1.26）
+- [ ] `shuttle/go.mod`：module 路径、Go 版本与 new-api 对齐（1.26）
 - [ ] `internal/config`：九个环境变量 + 缺省值 + 校验（缺 key 时判定该路禁用而非报错）
-- [ ] `cmd/collector/main.go`：组装、启动、SIGTERM 处理
+- [ ] `cmd/shuttle/main.go`：组装、启动、SIGTERM 处理
 
 **验证**：`go build ./...` 通过，空跑启动后 `/health` 返回 200。
 
@@ -44,7 +44,7 @@
 
 ## 6. 收尾
 
-- [ ] `docs/deployment.md` 补 collector 的启动参数与端口说明
+- [ ] `docs/deployment.md` 补 shuttle 的启动参数与端口说明
 - [ ] ADR 补一条：队列容量为什么是 1024（解决 002 与 001 的口径冲突）
 - [ ] 提交后推送，不留本地
 

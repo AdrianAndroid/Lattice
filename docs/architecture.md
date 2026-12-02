@@ -47,7 +47,7 @@ RequestId / UpstreamRequestId / Other
        │ ②上游                  │ ③异步旁路
        ▼                       ▼
 ┌──────────────┐      ┌────────────────────┐
-│ 上游渠道       │      │ collector（台式机）  │
+│ 上游渠道       │      │ shuttle（台式机）  │
 │ 火山/DeepSeek │      │  · OTLP 接收        │
 │ SiliconFlow  │      │  · 语义翻译         │
 └──────────────┘      └─────┬────────┬─────┘
@@ -118,15 +118,15 @@ span.End()
 
 ### 5.2 只探一个点
 
-new-api 不分别探 Langfuse 和 OpenViking，只探 collector：
+new-api 不分别探 Langfuse 和 OpenViking，只探 shuttle：
 
 ```
-new-api ──── 每 20s，超时 300ms ────▶ collector/health
+new-api ──── 每 20s，超时 300ms ────▶ shuttle/health
    │
    └─ 结果写 atomic.Bool，入队前 Load 一次
 ```
 
-collector 内部再管下游。这样新增或替换后端不需要动网关。
+shuttle 内部再管下游。这样新增或替换后端不需要动网关。
 
 ### 5.3 三态 + 防抖
 
@@ -153,14 +153,14 @@ collector 内部再管下游。这样新增或替换后端不需要动网关。
 
 | 故障 | 表现 | 网关行为 |
 |---|---|---|
-| collector 不可达 | 探活判 dead，入队跳过 | 完全正常，零额外延迟 |
-| Langfuse 挂 | collector 侧写失败计数 | 正常，丢 trace |
-| OpenViking 挂 | collector 侧写失败计数 | 正常，丢记忆 |
+| shuttle 不可达 | 探活判 dead，入队跳过 | 完全正常，零额外延迟 |
+| Langfuse 挂 | shuttle 侧写失败计数 | 正常，丢 trace |
+| OpenViking 挂 | shuttle 侧写失败计数 | 正常，丢记忆 |
 | 队列满 | 丢弃 + 计数 | 正常 |
 | 上游渠道挂 | new-api 原有重试 / 禁用 | 不变 |
 | 未配端点 | 采集不初始化 | 与无 Lattice 完全一致 |
 
-collector 的 `/health` 恒返回 200，即使下游全挂。否则 Langfuse 抖一下，new-api 就停止上报，把局部故障放大成全局静默。
+shuttle 的 `/health` 恒返回 200，即使下游全挂。否则 Langfuse 抖一下，new-api 就停止上报，把局部故障放大成全局静默。
 
 ## 7. 到 OpenViking 的语义映射
 

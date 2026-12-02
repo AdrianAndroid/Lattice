@@ -5,15 +5,15 @@
 ## 1. 组件边界
 
 ```
-new-api ──OTLP/HTTP──▶ collector ──OTLP/HTTP──▶ Langfuse
+new-api ──OTLP/HTTP──▶ shuttle ──OTLP/HTTP──▶ Langfuse
    │                      └────HTTP────▶ OpenViking
-   └──GET /health───────▶ collector
+   └──GET /health───────▶ shuttle
 ```
 
 | 组件 | 知道什么 | 不知道什么 |
 |---|---|---|
-| new-api | collector 地址、一个健康状态 | 有谁在消费、下游是否健康 |
-| collector | Langfuse 与 OpenViking 的地址与鉴权 | 上游是谁、有几个 |
+| new-api | shuttle 地址、一个健康状态 | 有谁在消费、下游是否健康 |
+| shuttle | Langfuse 与 OpenViking 的地址与鉴权 | 上游是谁、有几个 |
 
 这条边界是硬要求：新增下游时 new-api 代码零改动。
 
@@ -69,7 +69,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 - `Start` 在开关关闭时不创建任何对象，返回 nil 哨兵，避免 nil 判断散落。
 - `End` 内部套 `recover()`。埋点代码 panic 必须被吞掉，不能让它影响网关。
 
-## 3. collector 侧
+## 3. shuttle 侧
 
 ### 3.1 接口
 
@@ -116,7 +116,7 @@ span.start_time             ──▶ created_at
 | 导出失败 | SDK 内部重试，最终丢弃计数 |
 | 上游请求体过大 | 只捕获前 N 字节，标记截断 |
 | OpenViking commit 报错 | 记错误日志与计数，不影响 Langfuse 路 |
-| collector 重启 | 无状态，重启后从新数据开始；缺口不补 |
+| shuttle 重启 | 无状态，重启后从新数据开始；缺口不补 |
 
 ## 5. 测试
 

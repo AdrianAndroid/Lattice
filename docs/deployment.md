@@ -18,7 +18,7 @@
           │   ┌──────────────────────────────┐
           │   │ 本地台式机 192.168.2.2         │
           │   │  frpc                         │
-          │   │  ├─ collector      :8099      │
+          │   │  ├─ shuttle        :8099     │
           │   │  ├─ langfuse       :3000      │
           │   │  └─ openviking    :8090      │
           │   └──────────────────────────────┘
@@ -37,7 +37,7 @@
 | `langfuse.zhaojian.xin` | 台式机 :3000 | 公网 |
 | `trace.zhaojian.xin` | 台式机 :8099 | **仅隧道内，不公网暴露** |
 
-`trace.` 不开公网，因为 collector 的 `/v1/traces` 接收的是**明文 prompt**。它只需要被 new-api 访问，而 new-api 通过 `192.168.2.2:8099` 或隧道内地址直连即可。
+`trace.` 不开公网，因为 shuttle 的 `/v1/traces` 接收的是**明文 prompt**。它只需要被 new-api 访问，而 new-api 通过 `192.168.2.2:8099` 或隧道内地址直连即可。
 
 ## 3. 可用性
 
@@ -46,7 +46,7 @@
 这意味着：
 
 - 上述三个域名每天有 6 小时不可用，这是**设计内的**，不是故障。
-- new-api 的探活会在这段时间判定 collector 为 `dead`，停止投递，06:00 后自动恢复。
+- new-api 的探活会在这段时间判定 shuttle 为 `dead`，停止投递，06:00 后自动恢复。
 - OpenViking 的定时同步任务会在这段时间探测失败并跳过，属于预期。
 
 因此：**任何监控告警都不能以这三个域名的可用性为依据**，否则每晚都会响一次。
@@ -58,7 +58,7 @@
 | Langfuse | ≥ v3.22.0 | OTLP 摄入端点从此版本提供，低于此只能走已废弃的 ingestion API |
 | ClickHouse | 随 Langfuse compose 锁定 | 版本不匹配会导致迁移失败 |
 | new-api | ≥ v1.0.0-rc.52 | 当前线上版本，埋点基于此代码结构 |
-| Go（collector） | 与 new-api 一致 | 复用工具链，不引入第二套 |
+| Go（shuttle） | 与 new-api 一致 | 复用工具链，不引入第二套 |
 
 **不要用 `latest` 标签。** 这是自建服务，升级要显式为之。
 
@@ -74,7 +74,7 @@
 
 | 端口 | 服务 | 说明 |
 |---|---|---|
-| 8099 | collector | 只在内网与隧道内可达 |
+| 8099 | shuttle | 只在内网与隧道内可达 |
 | 8090 | OpenViking | 已有服务 |
 | 3000 | Langfuse Web | |
 | 3030 | Langfuse Worker | 可选，与 web 同镜像不同角色 |
@@ -83,13 +83,13 @@
 
 ## 6. 健康检查
 
-- collector：`GET /health` → 200，body 含各下游状态。
+- shuttle：`GET /health` → 200，body 含各下游状态。
 - new-api 探活：20s 周期、300ms 超时，连续 2 次失败判 dead。
 - 探活地址用内网 IP 或隧道内域名，**不要走公网**，避免把外部 DNS 与证书链路卷进可用性判断。
 
 ## 7. 待确认
 
-- ~~线上 new-api 的真实部署位置尚未核实~~ → **已确认（2026-12-02）：new-api 在阿里云 ECS，其余服务（collector / Langfuse / OpenViking）全部在台式机。**
+- ~~线上 new-api 的真实部署位置尚未核实~~ → **已确认（2026-12-02）：new-api 在阿里云 ECS，其余服务（shuttle / Langfuse / OpenViking）全部在台式机。**
 - 台式机从笔记本侧 22 端口不可达，需在同一内网或经 VPN 才能运维。
 - `openviking.zhaojian.xin` 根路径有 basic auth，与 API 的 Bearer 鉴权是两套，配置时别混。
 
@@ -100,7 +100,7 @@
 ```
 阿里云 ECS                        台式机（NAT 后）
 ┌─────────────┐                  ┌──────────────────────┐
-│ new-api     │   frp 隧道        │ collector  :8099     │
+│ new-api     │   frp 隧道        │ shuttle  :8099     │
 │ ────────────┼─────────────────▶│   ├─▶ Langfuse :3000 │
 │ frps        │   frpc 主动连出    │   └─▶ OpenViking :8090│
 └─────────────┘                  └──────────────────────┘
@@ -108,7 +108,7 @@
        │ 浏览器（仅 Langfuse UI 需要）
 ```
 
-### 8.1 collector 不暴露公网，因此不需要域名
+### 8.1 shuttle 不暴露公网，因此不需要域名
 
 frps 把代理监听地址绑到回环（新版本用 `proxyBindAddr = "127.0.0.1"`，老版本用防火墙兜底），于是：
 
@@ -116,7 +116,7 @@ frps 把代理监听地址绑到回环（新版本用 `proxyBindAddr = "127.0.0.
 - new-api 的 `LANGFUSE_OTLP_URL` 直接写 `http://127.0.0.1:8099/v1/traces`；
 - 不需要域名、证书、IP 白名单、共享 token——网络层已经隔开。
 
-**不要**在 openresty 上给 collector 加路径反代，也不要在 frps 上把 8099 绑到 `0.0.0.0`。那条路会把一个无鉴权端点变成公网可写的入口。
+**不要**在 openresty 上给 shuttle 加路径反代，也不要在 frps 上把 8099 绑到 `0.0.0.0`。那条路会把一个无鉴权端点变成公网可写的入口。
 
 ### 8.2 只有 Langfuse 需要域名
 
@@ -139,7 +139,7 @@ new-api 的请求协程只做非阻塞入队，导出在后台 goroutine 完成�
 |---|---|---|
 | new-api 的 BatchProcessor 队列满 | 洪峰 | new-api |
 | 隧道中断 | 台式机关机 / 家宽断网 | new-api |
-| collector 的 channel 满 | Langfuse 慢、worker 堵塞 | collector `/metrics` |
+| shuttle 的 channel 满 | Langfuse 慢、worker 堵塞 | shuttle `/metrics` |
 
 三处都必须「满即丢 + 计数」，任何一处反压到请求路径，都违背旁路的前提。
 

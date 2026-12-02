@@ -7,7 +7,7 @@
 - [x] 仓库、目录、文档、openspec 上下文
 - [x] 变更 001 的提案、设计、规格
 
-## 阶段 1：collector 起得来、收得住
+## 阶段 1：shuttle 起得来、收得住
 
 - [ ] Go 服务，`GET /health` 恒 200
 - [ ] `POST /v1/traces` 接收 OTLP/HTTP
@@ -29,8 +29,8 @@
 **验收**：
 
 1. flag 关闭，响应与改动前逐字节一致。
-2. flag 打开、collector 在线，Langfuse 能看到真实调用。
-3. flag 打开、collector 离线，压测 1000 次，p99 变化 < 2%，无错误日志，goroutine 数稳定。
+2. flag 打开、shuttle 在线，Langfuse 能看到真实调用。
+3. flag 打开、shuttle 离线，压测 1000 次，p99 变化 < 2%，无错误日志，goroutine 数稳定。
 
 第 3 条是这个阶段的核心，前两条只是功能验证。
 
@@ -47,7 +47,7 @@
 
 ## 阶段 4：上机
 
-- [ ] collector 容器化，加入台式机 compose
+- [ ] shuttle 容器化，加入台式机 compose
 - [ ] frpc 增加 8099 映射
 - [ ] openresty 配置 `trace.` 仅内网可达
 - [ ] Langfuse 全套起来（Postgres + ClickHouse + Redis + MinIO）

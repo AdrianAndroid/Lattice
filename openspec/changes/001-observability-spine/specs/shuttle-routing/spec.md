@@ -2,7 +2,7 @@
 
 ### Requirement: 单一入口
 
-collector SHALL 只暴露一个 OTLP/HTTP 接收端点 `POST /v1/traces`，所有上游通过同一地址投递。
+shuttle SHALL 只暴露一个 OTLP/HTTP 接收端点 `POST /v1/traces`，所有上游通过同一地址投递。
 
 #### Scenario: 多来源投递
 - **WHEN** 两个不同服务向同一端点发送 trace
@@ -11,7 +11,7 @@ collector SHALL 只暴露一个 OTLP/HTTP 接收端点 `POST /v1/traces`，所�
 
 ### Requirement: 双路分发
 
-collector SHALL 将接收到的 trace 同时投递到 Langfuse 与 OpenViking，两路互不影响。
+shuttle SHALL 将接收到的 trace 同时投递到 Langfuse 与 OpenViking，两路互不影响。
 
 #### Scenario: 分发到 Langfuse
 - **WHEN** 收到一批 span
@@ -39,7 +39,7 @@ collector SHALL 将接收到的 trace 同时投递到 Langfuse 与 OpenViking，
 
 ### Requirement: 健康端点语义
 
-`GET /health` SHALL 表示"collector 自身可接收"，而非"下游全部可用"。
+`GET /health` SHALL 表示"shuttle 自身可接收"，而非"下游全部可用"。
 
 #### Scenario: 下游全部不可达
 - **WHEN** Langfuse 与 OpenViking 均不可达
@@ -52,7 +52,7 @@ collector SHALL 将接收到的 trace 同时投递到 Langfuse 与 OpenViking，
 
 ### Requirement: 可观测性
 
-collector SHALL 记录接收、转发成功、转发失败、丢弃四类计数，按下游区分。
+shuttle SHALL 记录接收、转发成功、转发失败、丢弃四类计数，按下游区分。
 
 #### Scenario: 排查丢数据
 - **WHEN** 怀疑 trace 缺失

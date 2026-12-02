@@ -2,12 +2,12 @@
 
 ### Requirement: 主动探活
 
-网关 SHALL 由自身定时探测 collector 的 `/health`，而非依赖对方向外上报状态。
+网关 SHALL 由自身定时探测 shuttle 的 `/health`，而非依赖对方向外上报状态。
 
 #### Scenario: 服务进程不存在
-- **WHEN** collector 所在主机关机
+- **WHEN** shuttle 所在主机关机
 - **THEN** 网关探测失败并自行标记为不可用
-- **AND** 不等待任何来自 collector 的信号
+- **AND** 不等待任何来自 shuttle 的信号
 
 #### Scenario: 探测周期
 - **WHEN** 采集已启用且配置了探活地址
@@ -57,6 +57,6 @@
 探测 goroutine SHALL NOT 影响请求处理，也 SHALL NOT 因下游长期不可达而持续占用资源。
 
 #### Scenario: 长期离线
-- **WHEN** collector 连续离线 8 小时
+- **WHEN** shuttle 连续离线 8 小时
 - **THEN** 探测仍按固定周期进行，不做加速重试
 - **AND** 无错误日志刷屏、无 goroutine 累积

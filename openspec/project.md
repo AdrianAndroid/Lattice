@@ -10,7 +10,7 @@ Lattice 是个人自建的 AI 基础设施承重结构，服务一个目标：**
 - `vendor/langfuse` — trace 观测
 - `vendor/openviking` — 记忆与上下文库（`openviking.zhaojian.xin`）
 
-`collector` 是本仓库唯一的自研代码，把 OTLP trace 同时投给 Langfuse 与 OpenViking。
+`shuttle` 是本仓库唯一的自研代码，把 OTLP trace 同时投给 Langfuse 与 OpenViking。
 
 ## 约束
 

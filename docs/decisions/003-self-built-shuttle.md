@@ -1,4 +1,4 @@
-# ADR-003：自研 collector，而不是直连 Langfuse
+# ADR-003：自研 shuttle，而不是直连 Langfuse
 
 - 状态：已采纳
 - 日期：2026-12-01
@@ -9,7 +9,7 @@ Langfuse 本身是 OTLP 后端，new-api 配三个环境变量就能直连，中
 
 ## 决策
 
-一次性做到最终形态：new-api 只认 collector，Langfuse 与 OpenViking 都在 collector 之后。
+一次性做到最终形态：new-api 只认 shuttle，Langfuse 与 OpenViking 都在 shuttle 之后。
 
 ## 理由
 
@@ -21,13 +21,13 @@ Langfuse 本身是 OTLP 后端，new-api 配三个环境变量就能直连，中
 
 而 fork 过的仓库改起来成本不低——升级上游要 rebase，每多一处与上游无关的本地改动，冲突面就大一分。把这类改动压在网关里，等于持续为它付利息。
 
-自研 collector 的额外成本是一个 Go 服务和一份部署配置；收益是网关侧只需要一个 endpoint、一个布尔值、一个探活 goroutine。
+自研 shuttle 的额外成本是一个 Go 服务和一份部署配置；收益是网关侧只需要一个 endpoint、一个布尔值、一个探活 goroutine。
 
 ## 代价
 
 - 多一个需要维护的进程。
-- collector 成为单点——但它本来就是单点，是旁路数据唯一的出口。
-- 下游故障要在 collector 内部处理，不能指望网关兜底。
+- shuttle 成为单点——但它本来就是单点，是旁路数据唯一的出口。
+- 下游故障要在 shuttle 内部处理，不能指望网关兜底。
 
 ## 备注
 

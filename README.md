@@ -11,9 +11,9 @@
 | `vendor/new-api` | LLM 网关，对外统一模型名 `ark-code-latest` | fork `AdrianAndroid/new-api`（上游 QuantumNous/new-api） | `v1.0.0-rc.52` · 分支 `custom` |
 | `vendor/langfuse` | trace 存储与检索，回答"这一次调用发生了什么" | fork `AdrianAndroid/langfuse`（上游 langfuse/langfuse） | `v3.227.1` · 分支 `custom` |
 | `vendor/openviking` | 记忆与知识沉淀，回答"我们之前聊过什么" | fork `AdrianAndroid/OpenViking`（上游 volcengine/openviking） | `1e21e53` · 分支 `custom` |
-| `collector` | **本仓库自研**，OTLP 收口 + 双路分发 | 本仓库 |
+| `shuttle` | **本仓库自研**，OTLP 收口 + 双路分发 | 本仓库 |
 
-`collector` 不是 OTel Collector 的替代品。它只做一件现成组件做不了的事：把 trace 语义翻译成记忆语义。
+`shuttle` 不是 OTel Collector 的替代品。它只做一件现成组件做不了的事：把 trace 语义翻译成记忆语义。
 
 ## 数据流
 
@@ -26,11 +26,11 @@
         │
         │ 异步旁路 (OTLP/HTTP)：永不阻塞、永不抛错、满了就丢
         ▼
-   collector ──▶ Langfuse   trace：可查询、可分析、可对比渠道
+   shuttle ──▶ Langfuse   trace：可查询、可分析、可对比渠道
              └─▶ OpenViking 记忆：会话消息 + 抽取
 ```
 
-关键点：**采集是旁路，不是链路**。网关不知道 collector 是否存在，也不等它。
+关键点：**采集是旁路，不是链路**。网关不知道 shuttle 是否存在，也不等它。
 
 ## 铁律
 
@@ -56,7 +56,7 @@
 ```
 lattice/
 ├── vendor/       # submodule 挂载点，全部指向自己的 fork
-├── collector/    # 自研收口服务
+├── shuttle/      # 自研收口服务
 ├── deploy/       # compose / 反代 / 隧道配置
 ├── docs/         # 架构与决策文档
 ├── openspec/     # 需求与规格

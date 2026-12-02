@@ -9,7 +9,7 @@
 
 ## 决策
 
-方向反转：new-api 自己定时探测 collector 的 `/health`。
+方向反转：new-api 自己定时探测 shuttle 的 `/health`。
 
 ## 理由
 
@@ -26,7 +26,7 @@
 
 ## 由此衍生的约束
 
-1. 只探一个点（collector），不分别探下游。
+1. 只探一个点（shuttle），不分别探下游。
 2. 三态 `unknown/alive/dead`，`unknown` 按可用处理。
 3. 连续 2 次才翻转状态，防抖。
 4. **探活是优化，不是依赖**：状态只用来省掉注定失败的连接尝试，投递侧仍必须独立 fail-open。

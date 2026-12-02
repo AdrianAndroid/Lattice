@@ -30,7 +30,7 @@
 
 **技术栈重合。** TypeScript 单仓，与既有前端经验一致。改一个 Vue/React 页面或加一个 API 端点，不用跨语言。Opik 的 Java 后端直接排除——为了加一个自定义字段去动 Java 服务，投入产出比太差。
 
-**OTLP 原生。** 它能直接作为 OTel 后端接收 span，不需要为它写专用 exporter。这一点让 collector 的分发逻辑变得对称：两个下游，一个 OTLP，一个自定义，各自的 exporter 独立。
+**OTLP 原生。** 它能直接作为 OTel 后端接收 span，不需要为它写专用 exporter。这一点让 shuttle 的分发逻辑变得对称：两个下游，一个 OTLP，一个自定义，各自的 exporter 独立。
 
 ## 代价
 
