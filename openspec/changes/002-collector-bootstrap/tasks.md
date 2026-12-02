@@ -51,5 +51,3 @@
 ## 明确不做（本变更内）
 
 new-api 埋点、OpenViking 语义翻译、容器镜像、frp/openresty 配置。见到这四类改动进入 002，说明范围失控。
-
-> WAL 与自备份见 `openspec/changes/004-collector-self-backup/`。
