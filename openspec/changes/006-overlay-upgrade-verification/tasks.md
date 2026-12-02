@@ -4,15 +4,16 @@
 
 ## 1. 起环境
 
-- [ ] `colima start`（2 CPU / 4GiB），`docker start new-api`，确认 `:3000` 起来
-- [ ] 登录本机控制台，确认 10 条渠道与令牌都在（数据卷完好）
-- [ ] 记录基线：`sqlite3 one-api.db ".schema" | shasum -a 256`
+- [ ] 在台式机另起 `new-api-ab` 容器（官方 `v1.0.0-rc.52`），绑 `127.0.0.1:3000`，独立卷
+- [ ] 首次初始化：建库、建渠道（指向云端网关）、建本地令牌
+- [ ] 记录基线：`docker exec new-api-ab sh -c 'sqlite3 /data/one-api.db ".schema"' | shasum -a 256`
+- [ ] 确认与 `newapi-dev`（`53000`）同时运行不冲突
 
 **验证**：`curl -s localhost:3000/api/status` 返回 200。
 
 ## 2. 上游改造
 
-- [ ] 云端新建专用令牌 `macmini-test`（不复用 `claude-code`）
+- [ ] 云端新建专用令牌 `lattice-test`（不复用 `claude-code`）
 - [ ] 本机新增一条 OpenAI 兼容渠道，Base URL = `https://newapi.zhaojian.xin`（不带 `/v1`）
 - [ ] 模型列表与云端对齐（`ark-code-latest` 等），配置模型重定向
 - [ ] 停用原 10 条直连渠道，**不删除**

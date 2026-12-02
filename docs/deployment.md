@@ -148,43 +148,67 @@ new-api 的请求协程只做非阻塞入队，导出在后台 goroutine 完成�
 - 探活 300ms 超时是**跨公网 + frp** 的，首周要实测；不够就放到 500ms。
 - 家宽上行带宽决定 Langfuse 大列表的浏览体验。
 
-## 9. 测试环境（2026-12-02 实测）
+## 9. 测试环境（2026-12-02 实测，全台式机）
 
-线上是「new-api 在 ECS、旁路在台式机」。测试期反过来：**网关在本机，下游在台式机**。这是临时拓扑，不是成品架构，别按它推断线上形状。
+线上是「new-api 在 ECS、旁路在台式机」。测试期反过来：**所有服务都在台式机 `192.168.2.2` 上**。这是临时拓扑，不是成品架构，别按它推断线上形状。
 
-### 9.1 机器分工
+### 9.1 分工
 
-| 机器 | 角色 | 实测 |
-|---|---|---|
-| Mac mini（`192.168.2.1`） | new-api 容器 `:3000`，上游指向云端网关 | 32GB 内存，Colima 2C/4GiB |
-| 台式机（`192.168.2.2`） | Langfuse、OpenViking、MinIO | 4 核 / 15GB（可用 10GB），`/` 剩 117G、`/data` 剩 510G |
-| 阿里云 ECS | 真实网关作为**上游**使用 | 生产，勿压测 |
+| 机器 | 角色 |
+|---|---|
+| 台式机 `192.168.2.2` | 全部：new-api（两个实例）、shuttle、Langfuse、OpenViking、MinIO |
+| Mac mini | 只做开发机，不参与测试拓扑 |
 
-### 9.2 端口
+选全放一台的理由：
 
-| 服务 | 位置 | 端口 | 说明 |
+- 不用起 Colima，省 4GiB 内存与一层虚拟网络的延迟噪声；
+- new-api → shuttle 走 `127.0.0.1`，排障时不必先分网络；
+- 日志集中在一处，`docker ps` + `journalctl` 就能看全链路。
+
+台式机实测：4 核 / 15GB（可用 10GB），`/` 剩 117G，`/data` 剩 510G。
+
+### 9.2 两个 new-api 实例
+
+| 实例 | 镜像 | 端口 | 用途 |
 |---|---|---|---|
-| new-api（本机） | Mac mini | `3000` | 上游改成 `https://newapi.zhaojian.xin` |
-| shuttle 采集 | 待定（本机或台式机） | `8099` | 仅回环/内网 |
-| shuttle 面板 | 同上 | `8098` | 仅内网 |
-| Langfuse Web | 台式机 | `3001` | 刻意避开 3000，防止与 Mac mini 混淆 |
-| Langfuse ClickHouse | 台式机 | `8123` | **不发布原生 9000**，与 MinIO 撞 |
-| Langfuse Postgres | 台式机 | `5432` 仅回环 | Supabase 的库走 54322–54324，不冲突 |
-| OpenViking | 台式机 | `1933` | systemd `openviking.service`，已在运行 |
-| MinIO | 台式机 | `9000/9001` | **复用现有 `tsdd-minio`**，Langfuse 只加独立 bucket |
+| `newapi-dev` | `newapi-dev:local` | `53000` | 埋点开发、日常联调。前端 Vite 在 55173/55174 |
+| `new-api` | 官方 `v1.0.0-rc.52` | `3000` | 覆盖安装 A/B（变更 006）。**不能拿 dev 实例当基线**——它的代码一直在变 |
 
-### 9.3 存储决策
+两个实例各自带 Postgres + Redis，互不影响。
 
-- **MinIO 复用，不另起。** 在 `tsdd-minio` 里新建 `langfuse` bucket 与一个仅对该 bucket 有权限的 access key。理由：省一个进程（约 200–300MB），这台机器内存不宽裕。
-- **代价与前提**：共用磁盘意味着 Langfuse 数据无上限增长会和悟空IM 抢盘。因此**保留期必须先定**，否则共用等于把风险转嫁给另一个业务。
-- Langfuse 的 ClickHouse 数据目录放 `/data`，不放根盘；容器内存上限设 2GB。
+### 9.3 端口
 
-### 9.4 时间窗
+| 服务 | 端口 | 说明 |
+|---|---|---|
+| new-api（A/B） | `3000` | 上游改成 `https://newapi.zhaojian.xin` |
+| newapi-dev | `53000` | 埋点开发 |
+| shuttle 采集 | `8099` | 仅回环/内网 |
+| shuttle 面板 | `8098` | 仅内网 |
+| Langfuse Web | `3001` | 避开 3000，防止与 new-api 看混 |
+| Langfuse ClickHouse | `8123` | **不发布原生 9000**，与 MinIO 撞 |
+| Langfuse Postgres | `5432` 仅回环 | Supabase 的库走 54322–54324，不冲突 |
+| OpenViking | `1933` | systemd `openviking.service`，已在运行 |
+| MinIO | `9000/9001` | 复用 `tsdd-minio`，Langfuse 只加独立 bucket |
 
-台式机每天 00:00 关机、次日 06:00 开机。跨机测试只能在白天做；夜间正好用来验证降级路径（下游消失、探活转 dead、入队跳过）。
+### 9.4 存储
 
-### 9.5 已知边界
+- **MinIO 复用，不另起。** 在 `tsdd-minio` 里新建 `langfuse` bucket + 仅对该 bucket 有权限的 access key。省一个进程（约 200–300MB）。
+- **前提**：共用磁盘意味着无上限增长会和悟空IM 抢盘，所以 Langfuse 的保留期必须先定（建议 30 天）。
+- ClickHouse 数据目录放 `/data`，容器内存上限 2GB。
 
+### 9.5 跨机场景必须模拟
+
+全放一台机器，线上那些跨机故障就都不会自然发生了。它们不能因此被跳过，用 `tc` 补：
+
+```bash
+sudo tc qdisc add dev lo root netem delay 30ms 10ms loss 1%
+```
+
+要补的验证：探活 300ms 超时是否够用、隧道中断后的 dead 判定、下游消失时的丢弃计数。`tc` 比真跨机更可控——真跨机的公网抖动没法调，这个能调。
+
+### 9.6 时间窗与已知边界
+
+- 台式机每天 00:00 关机、次日 06:00 开机。跨服务测试只能白天做；夜间正好验证降级路径。
 - 不做域名，全部走 `192.168.2.x`，明文 HTTP。
 - Langfuse 明文 prompt 的 TTL 与磁盘估算**仍然空缺**，是复用 MinIO 的前置条件。
 - 本机 new-api 的数据库**无备份**，回滚等于删卷重建（见变更 006）。

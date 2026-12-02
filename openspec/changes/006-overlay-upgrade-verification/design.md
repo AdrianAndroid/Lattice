@@ -2,31 +2,36 @@
 
 ## 1. 环境
 
+全在台式机 `192.168.2.2` 上跑，不用 Colima、不用跨机。
+
 | 项 | 值 |
 |---|---|
-| 源码 | `/Users/zhaojian/code/new-api`，`v1.0.0-rc.52` |
-| 构建 | `/Users/zhaojian/.new-api/build.sh` → 镜像 `new-api:local`（`Dockerfile.goproxy`，国内代理） |
-| 运行 | Colima 2 CPU / 4GiB，容器 `new-api`，端口 `3000` |
-| 数据 | 命名卷 `new-api-data` |
-| 配置 | `/Users/zhaojian/.new-api/run.env`（TZ / DEFAULT_LANGUAGE / SESSION_SECRET） |
+| 机器 | 台式机 `192.168.2.2`（4 核 / 15GB / `/data` 剩 510G） |
+| 源码 | `/home/zhaojian/.../new-api`，`v1.0.0-rc.52`（与线上 digest 同版本） |
+| 实例 | **另起**一个 `new-api` 容器，绑 `:3000`，官方 `v1.0.0-rc.52` 镜像 |
+| 数据 | 独立卷 `new-api-ab-data`，与 `newapi-dev` 完全隔离 |
+| 共存 | `newapi-dev` 占 `53000` 做埋点开发，两者互不影响 |
 
-启动：
+**为什么必须另起一个容器，而不直接用 `newapi-dev`**：那个实例是开发态构建，代码一直在变，A 组的“原逻辑”立不住。A/B 的前提是“唯一变量是埋点补丁”，版本必须钉死。
+
+启动（首次要初始化数据库并配渠道，配好一次即可）：
 
 ```bash
-colima start            # 4GiB 虚拟机
-docker start new-api    # 数据卷与端口不变
+docker run -d --name new-api-ab -p 127.0.0.1:3000:3000 \
+  -v new-api-ab-data:/data \
+  --env-file ~/new-api-ab/run.env \
+  calciumion/new-api:v1.0.0-rc.52
 ```
 
 ## 2. 上游改造（A/B 的前提）
 
-本机 new-api 原本有 10 条直连渠道。为了让 A/B 跑在同一条真实链路上，改造为**单一上游 = 阿里云网关**：
+A/B 实例不配直连渠道，直接配**单一上游 = 阿里云网关**，让两组跑在同一条真实链路上：
 
 - 渠道类型：OpenAI 兼容，Base URL 填 `https://newapi.zhaojian.xin` 的根（**不带 `/v1`**，适配器自己拼）
-- 令牌：云端新建专用令牌 `macmini-test`，不复用 `claude-code`
-- 原 10 条渠道**停用不删除**，留作对照与回滚
+- 令牌：云端新建专用令牌 `lattice-test`，不复用 `claude-code`
 - 渠道自动测试关闭或阈值放宽到 30s 以上（云端下游有 15s 级推理，默认阈值会误判）
 
-**必须先改造、后采集基线。** 否则 A 组跑直连渠道、B 组跑云端上游，差异来自上游而不是补丁。
+**必须先配好上游、后采集基线。** 否则两组的上游不一致，差异来自上游而不是补丁，整个对照就失去了意义。
 
 ## 3. 金标准请求组
 
