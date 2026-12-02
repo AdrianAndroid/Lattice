@@ -89,6 +89,61 @@
 
 ## 7. 待确认
 
-- 线上 new-api 的真实部署位置尚未核实（阿里云 ECS 上的 `newapi-dev` 是 `sleep infinity` 沙箱，库为空；推断在台式机，但未验证）。
+- ~~线上 new-api 的真实部署位置尚未核实~~ → **已确认（2026-12-02）：new-api 在阿里云 ECS，其余服务（collector / Langfuse / OpenViking）全部在台式机。**
 - 台式机从笔记本侧 22 端口不可达，需在同一内网或经 VPN 才能运维。
 - `openviking.zhaojian.xin` 根路径有 basic auth，与 API 的 Bearer 鉴权是两套，配置时别混。
+
+## 8. 跨机拓扑与暴露面
+
+只有 new-api 在公网机器上，其余都在台式机（NAT 之后）。因此全网只有一个洞，且由台式机主动打出。
+
+```
+阿里云 ECS                        台式机（NAT 后）
+┌─────────────┐                  ┌──────────────────────┐
+│ new-api     │   frp 隧道        │ collector  :8099     │
+│ ────────────┼─────────────────▶│   ├─▶ Langfuse :3000 │
+│ frps        │   frpc 主动连出    │   └─▶ OpenViking :8090│
+└─────────────┘                  └──────────────────────┘
+       ▲
+       │ 浏览器（仅 Langfuse UI 需要）
+```
+
+### 8.1 collector 不暴露公网，因此不需要域名
+
+frps 把代理监听地址绑到回环（新版本用 `proxyBindAddr = "127.0.0.1"`，老版本用防火墙兜底），于是：
+
+- ECS 上只有本机进程能连 `127.0.0.1:8099`，外网扫不到；
+- new-api 的 `LANGFUSE_OTLP_URL` 直接写 `http://127.0.0.1:8099/v1/traces`；
+- 不需要域名、证书、IP 白名单、共享 token——网络层已经隔开。
+
+**不要**在 openresty 上给 collector 加路径反代，也不要在 frps 上把 8099 绑到 `0.0.0.0`。那条路会把一个无鉴权端点变成公网可写的入口。
+
+### 8.2 只有 Langfuse 需要域名
+
+因为它要给人看。做法与 OpenViking 相同：`langfuse.zhaojian.xin` → frp http 隧道 → 台式机 `:3000`，前置 openresty + basic auth。
+
+### 8.3 连接形态
+
+frp 隧道是唯一的长连接（frpc 主动连出，自带心跳与重连）。业务上是两条短 HTTP：
+
+| 链路 | 请求 | 频率 | 超时 | 失败 |
+|---|---|---|---|---|
+| 数据面 | `POST /v1/traces` | 每次调用 | 2s | 计数后丢弃 |
+| 控制面 | `GET /health` | 20s | 300ms | 连续 2 次 → dead |
+
+new-api 的请求协程只做非阻塞入队，导出在后台 goroutine 完成，**用户响应不等采集**。
+
+### 8.4 三个丢数据的口子
+
+| 位置 | 触发 | 计数在哪 |
+|---|---|---|
+| new-api 的 BatchProcessor 队列满 | 洪峰 | new-api |
+| 隧道中断 | 台式机关机 / 家宽断网 | new-api |
+| collector 的 channel 满 | Langfuse 慢、worker 堵塞 | collector `/metrics` |
+
+三处都必须「满即丢 + 计数」，任何一处反压到请求路径，都违背旁路的前提。
+
+### 8.5 待实测
+
+- 探活 300ms 超时是**跨公网 + frp** 的，首周要实测；不够就放到 500ms。
+- 家宽上行带宽决定 Langfuse 大列表的浏览体验。
