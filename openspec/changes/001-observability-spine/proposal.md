@@ -16,6 +16,8 @@ new-api 的 `Log` 表只记模型、token、耗时、渠道，**没有 prompt �
 
 一次做到最终形态，不做"先直连 Langfuse 再补中间层"。原因见 `docs/decisions/003-self-built-collector.md`：一旦在网关里写死下游地址，加第二个后端就要回头改网关。
 
+阶段 1（collector 骨架）已拆为独立变更 `002-collector-bootstrap`，因为它不依赖 new-api，可以单独实施与验收。本变更保留阶段 2（网关埋点）与阶段 3（记忆沉淀）。
+
 ## 不做什么
 
 - 不在请求路径做记忆读写（留到后续变更）。

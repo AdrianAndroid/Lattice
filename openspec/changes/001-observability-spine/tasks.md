@@ -9,6 +9,8 @@
 
 ## 2. collector
 
+> 已拆出至 `openspec/changes/002-collector-bootstrap/`，以下条目仅留作总纲索引，实际跟踪以 002 为准。
+
 - [ ] Go module 初始化，依赖 `go.opentelemetry.io/proto/otlp`
 - [ ] OTLP/HTTP 接收 `POST /v1/traces`
 - [ ] `GET /health`（恒 200，含下游明细；关闭中返回 503）
