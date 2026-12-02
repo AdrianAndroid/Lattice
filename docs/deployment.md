@@ -251,3 +251,37 @@ docker compose down
 ```
 
 Langfuse 那套在 `/data/lattice/langfuse/docker-compose.yml`，独立起停，互不影响。首次启动时 web 会跑 425 条迁移，约 1–2 分钟；**迁移中途被杀会留下 failed migration，只能清库重来**（测试环境可直接 `rm -rf pgdata`）。
+
+## 11 new-api 埋点（变更 007）
+
+网关侧不发假数据：span 由 new-api 自己在真实转发结束后吐出，代码见 `integrations/newapi/`。
+
+### 11.1 形态
+
+- 新增 `pkg/latticetrace`，`RecordRelay` 只做「组 JSON + 非阻塞入队」，队列满即丢并计数。
+- `controller/relay.go` 的 `Relay()` 在 `GenRelayInfo` 成功后挂 `defer`，读最终 `newAPIError` 与耗时。
+- 传输用 **OTLP/JSON**（`application/json`），不引入 protobuf 依赖，shuttle 用 protojson 解码。
+- `LATTICE_TRACE_ENDPOINT` 为空时整包 no-op，网关行为与未部署时一致。
+
+### 11.2 台式机实测链路
+
+```
+浏览器/curl → 台式机 new-api(:53000) → 云端 https://newapi.zhaojian.xin → 真实模型
+                     └─ OTLP/JSON → shuttle(:8099) → Langfuse(:3001)
+```
+
+实测一次真实请求（模型 `ark-code-latest`，prompt 56 / completion 407 tokens，13.1s）：
+
+| 观察点 | 结果 |
+| --- | --- |
+| 网关响应 | 200，返回真实模型回答 |
+| shuttle 计数 | `received` 6→7，`forwarded_ok` 3→4，`dropped` 0 |
+| Langfuse trace | `chat ark-code-latest`，`sessionId=lattice-real-1`，带 request id / token id / channel id / 状态码 / 耗时 |
+| 停 shuttle 再发请求 | 仍然 200，网关不受影响（fail-open 实测） |
+
+### 11.3 构建注意
+
+- `main.go` 用 `go:embed web/default/dist` 与 `web/classic/dist`，**没有前端产物就编译不过**。默认控制台 `cd web/default && bun run build`；`web/classic` 在 `date-fns` 子路径导出上报错，测试机直接把 `default/dist` 复制成 `classic/dist` 顶上。
+- 源码目录不是 git 仓库（容器里挂载卷）时要加 `-buildvcs=false`，否则报 `error obtaining VCS status`。
+- 容器 `newapi-dev` 默认命令是 `sleep infinity`，Go 与 GOPROXY 都在环境里，`docker exec ... sh -c "go build ..."` 即可；**不要用 `bash -lc`**，登录 shell 会把 PATH 冲掉。
+- 渠道若直接写库，`abilities` 表必须同步插入，否则 `InitChannelCache` 会 panic（`assignment to entry in nil map`）。

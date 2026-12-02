@@ -1,0 +1,44 @@
+--- relay.go.bak-lattice	2026-12-02 23:47:27.669348759 +0800
++++ relay.go	2026-12-02 23:47:28.300343187 +0800
+@@ -15,6 +15,7 @@
+ 	"github.com/QuantumNous/new-api/logger"
+ 	"github.com/QuantumNous/new-api/middleware"
+ 	"github.com/QuantumNous/new-api/model"
++	latticetrace "github.com/QuantumNous/new-api/pkg/latticetrace"
+ 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
+ 	"github.com/QuantumNous/new-api/relay"
+ 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+@@ -123,6 +124,33 @@
+ 		return
+ 	}
+ 
++	// Lattice：旁路记录本次转发。异步、无阻塞、失败不影响响应；
++	// LATTICE_TRACE_ENDPOINT 为空时整体 no-op。
++	if latticetrace.Enabled() {
++		defer func() {
++			span := latticetrace.RelaySpan{
++				RequestID:  relayInfo.RequestId,
++				Model:      relayInfo.OriginModelName,
++				Group:      relayInfo.UsingGroup,
++				TokenID:    relayInfo.TokenId,
++				UserID:     relayInfo.UserId,
++				ChannelID:  relayInfo.ChannelId,
++				IsStream:   relayInfo.IsStream,
++				SessionID:  c.GetHeader("X-Session-Id"),
++				PromptTokens: common.GetContextKeyInt(c, constant.ContextKeyPromptTokens),
++				Start:      relayInfo.StartTime,
++				End:        time.Now(),
++				StatusCode: http.StatusOK,
++			}
++			if newAPIError != nil {
++				span.StatusCode = newAPIError.StatusCode
++				span.ErrorCode = string(newAPIError.GetErrorCode())
++				span.ErrorMessage = common.LocalLogPreview(newAPIError.Error())
++			}
++			latticetrace.RecordRelay(span)
++		}()
++	}
++
+ 	needSensitiveCheck := setting.ShouldCheckPromptSensitive()
+ 	needCountToken := constant.CountToken
+ 	// Avoid building huge CombineText (strings.Join) when token counting and sensitive check are both disabled.
