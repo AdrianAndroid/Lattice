@@ -9,7 +9,7 @@
 | 节点 | 角色 | 来源 | 锁定 |
 |---|---|---|---|
 | `vendor/new-api` | LLM 网关，对外统一模型名 `ark-code-latest` | fork `AdrianAndroid/new-api`（上游 QuantumNous/new-api） | `v1.0.0-rc.52` · 分支 `custom` |
-| `vendor/langfuse` | trace 存储与检索，回答"这一次调用发生了什么" | 上游 `langfuse/langfuse`（尚未 fork） | `v3.227.1` · detached |
+| `vendor/langfuse` | trace 存储与检索，回答"这一次调用发生了什么" | fork `AdrianAndroid/langfuse`（上游 langfuse/langfuse） | `v3.227.1` · 分支 `custom` |
 | `vendor/openviking` | 记忆与知识沉淀，回答"我们之前聊过什么" | fork `AdrianAndroid/OpenViking`（上游 volcengine/openviking） | `1e21e53` · 分支 `custom` |
 | `collector` | **本仓库自研**，OTLP 收口 + 双路分发 | 本仓库 |
 

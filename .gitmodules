@@ -8,4 +8,5 @@
 	branch = custom
 [submodule "vendor/langfuse"]
 	path = vendor/langfuse
-	url = https://github.com/langfuse/langfuse.git
+	url = git@github.com:AdrianAndroid/langfuse.git
+	branch = custom
