@@ -421,6 +421,6 @@ POST /api/settings/probe          → openviking 200（/health）· langfuse 200
 
 变更文档见 shuttle 仓库 `openspec/changes/archive/2026-12-03-010-arrival-trace/`。
 
-**悬停看单条**（011）：两张卡都支持鼠标悬停——柱子变亮并画竖向基准线，浮层给出第几条、毫秒级到达时间、字节数（含精确 B）、到达时队列深度；间隔卡额外给「距上一条」多少秒。浮层 `pointer-events:none`，靠右/下边自动翻转，不会挡手。浮层底部再给一段**消息体片段**（≤160 字符）：protobuf 取可打印连续段并用 ` | ` 连接，能直接看出 span 名、`gen_ai.request.model`、`session.id`；new-api 发的是 JSON，则原样呈现开头（012）。
+**悬停看单条**（011）：两张卡都支持鼠标悬停——柱子变亮并画竖向基准线，浮层给出第几条、毫秒级到达时间、字节数（含精确 B）、到达时队列深度；间隔卡额外给「距上一条」多少秒。浮层 `pointer-events:none`，靠右/下边自动翻转，不会挡手。浮层底部再给一段**消息体摘要**（≤320 字符）：JSON（new-api 实际发的）按字段提炼成 `service.name=new-api · gen_ai.request.model=… · span=chat`，见 014；protobuf 取可打印连续段并用 ` | ` 连接（012）。
 
 面板标签页图标（013）：`shuttle/internal/dashboard/web/favicon.svg`，深色圆角底 + 蓝色梭形 + 引线；由 `embed web` 直接服务，`/favicon.svg` 返回 `image/svg+xml`，换图标只需替换该文件并重建镜像。
