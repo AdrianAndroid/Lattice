@@ -421,6 +421,21 @@ POST /api/settings/probe          → openviking 200（/health）· langfuse 200
 
 变更文档见 shuttle 仓库 `openspec/changes/archive/2026-12-03-010-arrival-trace/`。
 
-**悬停看单条**（011）：两张卡都支持鼠标悬停——柱子变亮并画竖向基准线，浮层给出第几条、毫秒级到达时间、字节数（含精确 B）、到达时队列深度；间隔卡额外给「距上一条」多少秒。浮层 `pointer-events:none`，靠右/下边自动翻转，不会挡手。浮层底部再给一段**消息体摘要**（≤320 字符）：JSON（new-api 实际发的）按字段提炼成 `service.name=new-api · gen_ai.request.model=… · span=chat`，见 014；protobuf 取可打印连续段并用 ` | ` 连接（012）。
+**悬停看单条**（011）：两张卡都支持鼠标悬停——柱子变亮并画竖向基准线，浮层给出第几条、毫秒级到达时间、字节数（含精确 B）、到达时队列深度；间隔卡额外给「距上一条」多少秒。浮层 `pointer-events:none`，靠右/下边自动翻转，不会挡手。浮层再给一段**对话摘要**（≤520 字符，提问 → 回答 → 元数据）：JSON（new-api 实际发的）按字段提炼成 `service.name=new-api · gen_ai.request.model=… · span=chat`，见 014；protobuf 取可打印连续段并用 ` | ` 连接（012）。
 
 面板标签页图标（013）：`shuttle/internal/dashboard/web/favicon.svg`，深色圆角底 + 蓝色梭形 + 引线；由 `embed web` 直接服务，`/favicon.svg` 返回 `image/svg+xml`，换图标只需替换该文件并重建镜像。
+
+## 17. new-api 正文镜像（2026-12-03）
+
+007 的「不含正文」约束已被用户显式推翻：**经过 new-api 的请求体与响应体也镜像一份给 shuttle**，
+一个发上游、一个发采集端，网关侧只搬字节、不解析。
+
+- 开关：`LatticeTrace.CaptureBody`（默认开）、`LatticeTrace.BodyMaxKB`（默认 16，上限 64）；
+  环境变量 `LATTICE_TRACE_CAPTURE_BODY` / `LATTICE_TRACE_BODY_MAX_KB`；也可 `PUT /api/lattice/trace/config`
+- 请求体：收尾时 `BodyStorage.NewReader()` 独立游标，只读上限字节，不动原游标
+- 响应体：`latticetrace.CaptureWriter` 套一层 `gin.ResponseWriter`，原样写回 + 限长 memcpy；
+  realtime 格式不套（会 hijack），向量模型跳过（响应是浮点数组）
+- 属性名：`lattice.request_body` / `lattice.response_body`，超限尾部标 `...(truncated NB)`
+- shuttle 侧（变更 015）从这两份正文里提炼「提问 / 回答」，浮层顺序：提问 → 回答 → 元数据
+- 二进制：交叉编译 `GOOS=linux GOARCH=amd64`，替换 `/opt/new-api-lattice/bin/new-api` 后 `docker restart new-api`；
+  替换前留 `new-api.bak-<时分秒>`

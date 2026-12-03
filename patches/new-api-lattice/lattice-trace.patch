@@ -1,9 +1,56 @@
+diff --git a/VERSION b/VERSION
+index e69de29bb..47c51ef12 100644
+--- a/VERSION
++++ b/VERSION
+@@ -0,0 +1 @@
++v1.0.0-rc.52-lattice
+diff --git a/controller/lattice_body.go b/controller/lattice_body.go
+new file mode 100644
+index 000000000..a1b7c3b6f
+--- /dev/null
++++ b/controller/lattice_body.go
+@@ -0,0 +1,35 @@
++package controller
++
++import (
++	"io"
++
++	"github.com/QuantumNous/new-api/common"
++
++	"github.com/gin-gonic/gin"
++)
++
++// captureRequestBody 复读一份请求体。用 NewReader 拿一个独立游标，
++// 不动 BodyStorage 自己的 seek 位置，后面任何人再用都不受影响。
++//
++// 只在 CaptureBody 打开时被调用，且发生在请求收尾，不在转发热路径上；
++// 读取量正好等于 Capture 配置的字节上限，超出的部分不读、不复制。
++func captureRequestBody(c *gin.Context, limit int) []byte {
++	storage, err := common.GetBodyStorage(c)
++	if err != nil || storage == nil {
++		return nil
++	}
++	if limit <= 0 {
++		return nil
++	}
++	r, err := storage.NewReader()
++	if err != nil {
++		return nil
++	}
++	defer r.Close()
++	// 只读需要的那一点：大请求（附件、长上下文）不会因为镜像而多搬一次内存。
++	b, err := io.ReadAll(io.LimitReader(r, int64(limit)))
++	if err != nil {
++		return b
++	}
++	return b
++}
 diff --git a/controller/lattice_trace.go b/controller/lattice_trace.go
 new file mode 100644
-index 000000000..90c57771e
+index 000000000..2d5a94088
 --- /dev/null
 +++ b/controller/lattice_trace.go
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,217 @@
 +package controller
 +
 +import (
@@ -28,6 +75,8 @@ index 000000000..90c57771e
 +	AuthUser    string `json:"auth_user"`
 +	HasAuthPass bool   `json:"has_auth_pass"`
 +	HasToken    bool   `json:"has_token"`
++	CaptureBody bool   `json:"capture_body"`
++	BodyMaxKB   int    `json:"body_max_kb"`
 +}
 +
 +func toLatticeTraceView(cfg latticetrace.Config) latticeTraceConfigView {
@@ -40,6 +89,8 @@ index 000000000..90c57771e
 +		AuthUser:    cfg.AuthUser,
 +		HasAuthPass: cfg.AuthPass != "",
 +		HasToken:    cfg.AuthToken != "",
++		CaptureBody: cfg.CaptureBody,
++		BodyMaxKB:   cfg.BodyMaxKB,
 +	}
 +}
 +
@@ -61,6 +112,8 @@ index 000000000..90c57771e
 +	AuthUser      *string `json:"auth_user"`
 +	AuthPass      *string `json:"auth_pass"`
 +	AuthToken     *string `json:"auth_token"`
++	CaptureBody   *bool   `json:"capture_body"`
++	BodyMaxKB     *int    `json:"body_max_kb"`
 +	ClearAuthPass bool    `json:"clear_auth_pass"`
 +	ClearToken    bool    `json:"clear_token"`
 +}
@@ -82,6 +135,16 @@ index 000000000..90c57771e
 +			return
 +		}
 +		updates[latticetrace.OptEndpoint] = ep
++	}
++	if req.CaptureBody != nil {
++		updates[latticetrace.OptCaptureBody] = strconv.FormatBool(*req.CaptureBody)
++	}
++	if req.BodyMaxKB != nil {
++		if *req.BodyMaxKB < 1 || *req.BodyMaxKB > 64 {
++			common.ApiErrorMsg(c, "正文上限需在 1–64 KB 之间")
++			return
++		}
++		updates[latticetrace.OptBodyMaxKB] = strconv.Itoa(*req.BodyMaxKB)
 +	}
 +	if req.Enabled != nil {
 +		if *req.Enabled {
@@ -206,7 +269,7 @@ index 000000000..90c57771e
 +	})
 +}
 diff --git a/controller/relay.go b/controller/relay.go
-index c6156ced1..6c2fe4afb 100644
+index c6156ced1..be1a20e96 100644
 --- a/controller/relay.go
 +++ b/controller/relay.go
 @@ -17,6 +17,7 @@ import (
@@ -217,13 +280,22 @@ index c6156ced1..6c2fe4afb 100644
  	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
  	"github.com/QuantumNous/new-api/relay"
  	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
-@@ -163,6 +164,34 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
+@@ -163,6 +164,48 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
  	}
  	relayInfo.SetRequestPluginIngress(ingressSteps, ingressRecord)
  
 +	// Lattice：旁路记录本次转发。异步、无阻塞、失败不影响响应；
 +	// LATTICE_TRACE_ENDPOINT 为空时整体 no-op。
 +	if latticetrace.Enabled() {
++		// 正文镜像：套一层只读的响应旁路，请求体在收尾时从 BodyStorage 复读一份。
++		// 两者都只截断、不改写，客户端与上游拿到的字节完全不变。
++		var captureWriter *latticetrace.CaptureWriter
++		if on, limit := latticetrace.CaptureSettings(); on && relayFormat != types.RelayFormatOpenAIRealtime && !latticetrace.SkipModel(relayInfo.OriginModelName) {
++			captureWriter = latticetrace.NewCaptureWriter(c.Writer, limit)
++			originalWriter := c.Writer
++			c.Writer = captureWriter
++			defer func() { c.Writer = originalWriter }()
++		}
 +		defer func() {
 +			span := latticetrace.RelaySpan{
 +				RequestID:    relayInfo.RequestId,
@@ -244,10 +316,15 @@ index c6156ced1..6c2fe4afb 100644
 +				span.ErrorCode = string(newAPIError.GetErrorCode())
 +				span.ErrorMessage = common.LocalLogPreview(newAPIError.Error())
 +			}
++			if captureWriter != nil {
++				if on, limit := latticetrace.CaptureSettings(); on {
++					span.RequestBody = latticetrace.Truncate(captureRequestBody(c, limit), limit)
++					span.ResponseBody = latticetrace.Truncate(captureWriter.Body(), limit)
++				}
++			}
 +			latticetrace.RecordRelay(span)
 +		}()
 +	}
-+
 +
  	defer func() {
  		recovered := recover()
@@ -273,12 +350,108 @@ index 5ac35f7ac..bebf3f2d9 100644
  
  	// 清理旧的磁盘缓存文件
  	common.CleanupOldCacheFiles()
+diff --git a/pkg/latticetrace/capture.go b/pkg/latticetrace/capture.go
+new file mode 100644
+index 000000000..a69979f3f
+--- /dev/null
++++ b/pkg/latticetrace/capture.go
+@@ -0,0 +1,90 @@
++package latticetrace
++
++import (
++	"bytes"
++	"strings"
++
++	"github.com/gin-gonic/gin"
++)
++
++// CaptureWriter 是响应写入的旁路：原样写给客户端，同时留一份（最多 limit 字节）。
++//
++// 只在 CaptureBody 打开时套上，属于「观测」而不是「改写」——写入顺序、字节数、
++// 错误都直接来自底层 writer，业务代码感觉不到它存在。
++type CaptureWriter struct {
++	gin.ResponseWriter
++	buf   bytes.Buffer
++	limit int
++}
++
++// NewCaptureWriter 包装底层 writer；limit <= 0 时退回默认上限。
++func NewCaptureWriter(w gin.ResponseWriter, limit int) *CaptureWriter {
++	if limit <= 0 {
++		limit = defaultBodyMaxKB * 1024
++	}
++	return &CaptureWriter{ResponseWriter: w, limit: limit}
++}
++
++func (w *CaptureWriter) capture(p []byte) {
++	if w.buf.Len() >= w.limit {
++		return
++	}
++	if room := w.limit - w.buf.Len(); len(p) > room {
++		w.buf.Write(p[:room])
++		return
++	}
++	w.buf.Write(p)
++}
++
++func (w *CaptureWriter) Write(p []byte) (int, error) {
++	w.capture(p)
++	return w.ResponseWriter.Write(p)
++}
++
++// WriteString 必须单独覆盖：内嵌接口的这个方法会绕过 Write 直接写底层。
++func (w *CaptureWriter) WriteString(s string) (int, error) {
++	w.capture([]byte(s))
++	return w.ResponseWriter.WriteString(s)
++}
++
++// Body 返回已捕获的响应字节。
++func (w *CaptureWriter) Body() []byte { return w.buf.Bytes() }
++
++// CaptureSettings 报告是否镜像正文，以及单侧字节上限。
++func CaptureSettings() (bool, int) {
++	cfg := ConfigSnapshot()
++	if !cfg.Enabled || !cfg.CaptureBody {
++		return false, 0
++	}
++	return true, cfg.BodyMaxKB * 1024
++}
++
++// SkipModel 判断这个模型是否不该镜像正文。
++//
++// 向量模型的响应是一坨浮点数，发过去只是白白占带宽和面板位置。
++func SkipModel(model string) bool {
++	m := strings.ToLower(model)
++	return strings.Contains(m, "embed")
++}
++
++// Truncate 把字节裁到上限，并在末尾标出被截掉多少字节。
++func Truncate(b []byte, limit int) string {
++	if limit <= 0 || len(b) <= limit {
++		return string(b)
++	}
++	return string(b[:limit]) + "...(truncated " + itoa(len(b)-limit) + "B)"
++}
++
++func itoa(n int) string {
++	if n == 0 {
++		return "0"
++	}
++	var buf [20]byte
++	i := len(buf)
++	for n > 0 {
++		i--
++		buf[i] = byte('0' + n%10)
++		n /= 10
++	}
++	return string(buf[i:])
++}
 diff --git a/pkg/latticetrace/latticetrace.go b/pkg/latticetrace/latticetrace.go
 new file mode 100644
-index 000000000..a4fa5bf5f
+index 000000000..00fa8477b
 --- /dev/null
 +++ b/pkg/latticetrace/latticetrace.go
-@@ -0,0 +1,532 @@
+@@ -0,0 +1,567 @@
 +// Package latticetrace 把 new-api 的每一次真实转发，变成一条 OTLP span 送给 Lattice shuttle。
 +//
 +// 设计约束（openspec/changes/007-newapi-lattice-trace、008-newapi-shuttle-config-ui）：
@@ -324,6 +497,10 @@ index 000000000..a4fa5bf5f
 +	StatusCode   int
 +	ErrorCode    string
 +	ErrorMessage string
++	// 正文镜像：与发给上游的请求体、回给客户端的响应体同源，只截断、不改写。
++	// 写入方按 CaptureSettings 的字节上限裁剪，这里拿到的已经是最终长度。
++	RequestBody  string
++	ResponseBody string
 +}
 +
 +// Config 是埋点的全部可调参数。零值表示不启用。
@@ -337,6 +514,10 @@ index 000000000..a4fa5bf5f
 +	AuthUser  string `json:"auth_user,omitempty"`
 +	AuthPass  string `json:"auth_pass,omitempty"`
 +	AuthToken string `json:"auth_token,omitempty"`
++	// CaptureBody 打开后，请求体与响应体会各截一段随 span 一起送采集端。
++	CaptureBody bool `json:"capture_body"`
++	// BodyMaxKB 是单侧正文的字节上限（KB）。
++	BodyMaxKB int `json:"body_max_kb"`
 +}
 +
 +const (
@@ -349,8 +530,11 @@ index 000000000..a4fa5bf5f
 +	OptAuthUser    = "LatticeTrace.AuthUser"
 +	OptAuthPass    = "LatticeTrace.AuthPass"
 +	OptAuthToken   = "LatticeTrace.AuthToken"
++	OptCaptureBody = "LatticeTrace.CaptureBody"
++	OptBodyMaxKB   = "LatticeTrace.BodyMaxKB"
 +
 +	defaultQueueSize   = 2048
++	defaultBodyMaxKB   = 16
 +	defaultTimeoutMs   = 2000
 +	defaultServiceName = "new-api"
 +	// drainIdle 是旧 sender 被判空退出的轮询间隔；不在请求路径上。
@@ -574,6 +758,14 @@ index 000000000..a4fa5bf5f
 +	if v := strings.TrimSpace(os.Getenv("LATTICE_TRACE_SERVICE")); v != "" {
 +		cfg.ServiceName = v
 +	}
++	cfg.CaptureBody = true
++	cfg.BodyMaxKB = defaultBodyMaxKB
++	if v := strings.TrimSpace(os.Getenv("LATTICE_TRACE_CAPTURE_BODY")); v != "" {
++		cfg.CaptureBody = parseBool(v)
++	}
++	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("LATTICE_TRACE_BODY_MAX_KB"))); err == nil && v > 0 {
++		cfg.BodyMaxKB = v
++	}
 +
 +	// 控制台设置优先于环境变量；没配过的键保持环境变量语义。
 +	if v, ok := optionValue(OptEndpoint); ok {
@@ -607,6 +799,14 @@ index 000000000..a4fa5bf5f
 +	if v, ok := optionValue(OptAuthToken); ok {
 +		cfg.AuthToken = v
 +	}
++	if v, ok := optionValue(OptCaptureBody); ok {
++		cfg.CaptureBody = parseBool(v)
++	}
++	if v, ok := optionValue(OptBodyMaxKB); ok {
++		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
++			cfg.BodyMaxKB = n
++		}
++	}
 +	if cfg.QueueSize <= 0 {
 +		cfg.QueueSize = defaultQueueSize
 +	}
@@ -615,6 +815,12 @@ index 000000000..a4fa5bf5f
 +	}
 +	if cfg.ServiceName == "" {
 +		cfg.ServiceName = defaultServiceName
++	}
++	if cfg.BodyMaxKB <= 0 {
++		cfg.BodyMaxKB = defaultBodyMaxKB
++	}
++	if cfg.BodyMaxKB > 64 {
++		cfg.BodyMaxKB = 64
 +	}
 +	return cfg
 +}
@@ -754,6 +960,8 @@ index 000000000..a4fa5bf5f
 +	addStr("lattice.error_code", s.ErrorCode)
 +	addStr("lattice.error_message", s.ErrorMessage)
 +	addStr("session.id", s.SessionID)
++	addStr("lattice.request_body", s.RequestBody)
++	addStr("lattice.response_body", s.ResponseBody)
 +
 +	name := "chat"
 +	if s.Model != "" {
