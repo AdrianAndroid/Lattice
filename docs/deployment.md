@@ -381,3 +381,29 @@ A/B 300×2（404 快路径） → 关 p50 9.82ms / 开 p50 9.59ms（差值在噪
 ```
 
 代码以补丁形式归在 `patches/new-api-lattice/lattice-trace.patch`（基线 `04dfcbb71`），升级上游时按该目录 README 重打。ECS 保留替换前二进制 `/opt/new-api-lattice/bin/new-api.bak-20261203-093339`。
+
+## 15. shuttle 面板设置页（2026-12-03）
+
+把「运行期策略」从环境变量里拆出来：面板右上角 **⚙ 设置**（`/settings.html`）提供 OpenViking / Langfuse 两个独立面板，改地址、密钥、写入模式、排除规则，**保存即生效，不重启容器**。
+
+- 代码：`shuttle` 仓库（变更 009），提交 `9560c75`、`5434fca`
+- 配置：容器内 `/data/settings.json`（0600，明文密钥），审计 `/data/audit.jsonl`；宿主路径 `~/code/lattice/shuttle/deploy/data`
+- 生效：`atomic.Pointer` 快照，导出器每批读一次；`kill -HUP` 可手工重载；在途批次用旧值发完
+- 写保护：查看口令之外额外要求 `X-Write-Token`；取令牌 `docker exec lattice-shuttle shuttle token`
+- 排除规则：`embed`/`embedding` 锁定不可删，可追加（挡 `bge-m3` 这类名字不含 embed 的向量模型）
+- 探活只读：OpenViking 只打 `/health`，不写资源；Langfuse 打 `/api/public/health`
+- 不做自动回滚：错配置在面板上持续告警，不静默改回去
+
+实机验证（2026-12-03，台式机 `lattice-shuttle`）：
+
+```
+GET  /api/settings                → 200，两路均启用，密钥仅返回「已设置」
+PUT  无 X-Write-Token             → 401
+PUT  同值保存 / reset             → 200，来源标记在「已覆盖 / 默认」间正确切换
+POST /api/settings/probe          → openviking 200（/health）· langfuse 200
+真实 span（embedding + 普通各一条） → received 2 / forwarded_ok 3 / failed 0 / dropped 0
+                                     openviking excluded_total=1（doubao-embedding 被挡）
+重启容器                          → settings.json 保留，配置仍生效
+```
+
+一个说明：设置页**不涉及** OpenViking 自己的 embedding 上游——那才是自激回路的根，改排除规则只能挡住「shuttle 把 embedding span 写进 OpenViking」这一侧。
