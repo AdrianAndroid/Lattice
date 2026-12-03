@@ -419,4 +419,6 @@ POST /api/settings/probe          → openviking 200（/health）· langfuse 200
 
 验收口径：卡上必须常驻「已填充 x/1000」与「覆盖多久」——刚启动左侧空白是没攒满，不是故障；高流量下 1000 条可能只覆盖几秒，这是 FIFO 的必然结果。
 
-变更文档见 shuttle 仓库 `openspec/changes/010-arrival-trace/`。
+变更文档见 shuttle 仓库 `openspec/changes/archive/2026-12-03-010-arrival-trace/`。
+
+**悬停看单条**（011）：两张卡都支持鼠标悬停——柱子变亮并画竖向基准线，浮层给出第几条、毫秒级到达时间、字节数（含精确 B）、到达时队列深度；间隔卡额外给「距上一条」多少秒。浮层 `pointer-events:none`，靠右/下边自动翻转，不会挡手。
