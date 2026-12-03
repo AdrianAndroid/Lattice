@@ -407,3 +407,16 @@ POST /api/settings/probe          → openviking 200（/health）· langfuse 200
 ```
 
 一个说明：设置页**不涉及** OpenViking 自己的 embedding 上游——那才是自激回路的根，改排除规则只能挡住「shuttle 把 embedding span 写进 OpenViking」这一侧。
+
+## 16. shuttle 面板新增「到达流水」（2026-12-03）
+
+队列深度那条线在健康时恒为 0（worker 一取就走），24 分钟跑了 12 批，面板上看起来什么都没发生。为此补上**到达侧**观测，同样一屏搞定：
+
+- **消息大小 · 最近 1000 条**：按消息追加，一根柱 = 一批到达，柱高 = body 字节数；
+- **到达间隔 · 距上一条**：这条距上一条多少秒，低而平=来得密，突然下坠=来了一波，一直很高=真的没流量。
+
+实现要点：`internal/arrivals` 一个 1000 条的定长 FIFO（约 24KB，满了覆盖最老的，不落盘，重启清零）；`ingest` 在解包成功后推一条，临界区只有一次结构体拷贝，**不丢样**，所以图上条数恒等于累计 `received`。`/api/snapshot` 多返回 `arrivals{capacity,filled,samples}`，`/metrics` 多一行 `shuttle_received_bytes_total`。
+
+验收口径：卡上必须常驻「已填充 x/1000」与「覆盖多久」——刚启动左侧空白是没攒满，不是故障；高流量下 1000 条可能只覆盖几秒，这是 FIFO 的必然结果。
+
+变更文档见 shuttle 仓库 `openspec/changes/010-arrival-trace/`。
