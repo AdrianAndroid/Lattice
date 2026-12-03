@@ -347,7 +347,7 @@ shuttle 侧环境变量（`deploy/shuttle.env`，不入库）：
 ### 13.2 两个必须知道的坑
 
 - **OTLP/JSON 的 traceId 是十六进制字符串**，而 `protojson` 把 `bytes` 字段按 base64 解，直接解会得到错的 id；shuttle 这一路对手写 JSON 解析，protobuf 输入仍走 `proto.Unmarshal`。
-- **自激回路**：OpenViking 的文本嵌入走 `https://newapi.zhaojian.xin/v1`，如果把它自己的 embedding 调用也写成资源，就会「写一条 → 嵌一次 → 产生新 span → 再写」无限放大。shuttle 按模型名过滤 `embedding`/`embed` 的 span，只对非嵌入调用落库。
+- **自激回路**：OpenViking 的文本嵌入走 `https://newapi.zhaojian.xin/v1`，如果把它自己的 embedding 调用也写成资源，就会「写一条 → 嵌一次 → 产生新 span → 再写」无限放大。shuttle 按模型名过滤 `embedding`/`embed` 的 span，只对非嵌入调用落库。**完整复盘、30 秒判别步骤、残留风险与事故清理 SOP 见 shuttle 仓库 `docs/troubleshooting.md`**（2026-12-03 复测：10 次 embedding → Langfuse +10、OpenViking +0、资源数 304→304）。
 
 ### 13.3 验证（真实流量）
 
