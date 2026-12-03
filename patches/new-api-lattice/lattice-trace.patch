@@ -4,6 +4,21 @@ index e69de29bb..47c51ef12 100644
 +++ b/VERSION
 @@ -0,0 +1 @@
 +v1.0.0-rc.52-lattice
+diff --git a/constant/context_key.go b/constant/context_key.go
+index a8c07dbf3..99465dbc8 100644
+--- a/constant/context_key.go
++++ b/constant/context_key.go
+@@ -7,6 +7,10 @@ const (
+ 	ContextKeyPromptTokens    ContextKey = "prompt_tokens"
+ 	ContextKeyEstimatedTokens ContextKey = "estimated_tokens"
+ 
++	// Lattice 用量统计用：结算后回填，供埋点 defer 读取。
++	ContextKeyCompletionTokens ContextKey = "completion_tokens"
++	ContextKeyActualQuota      ContextKey = "actual_quota"
++
+ 	ContextKeyOriginalModel    ContextKey = "original_model"
+ 	ContextKeyRequestStartTime ContextKey = "request_start_time"
+ 
 diff --git a/controller/lattice_body.go b/controller/lattice_body.go
 new file mode 100644
 index 000000000..a1b7c3b6f
@@ -268,8 +283,114 @@ index 000000000..2d5a94088
 +		"latency_ms": latencyMs,
 +	})
 +}
+diff --git a/controller/lattice_usage.go b/controller/lattice_usage.go
+new file mode 100644
+index 000000000..44cebe6e6
+--- /dev/null
++++ b/controller/lattice_usage.go
+@@ -0,0 +1,100 @@
++package controller
++
++import (
++	"net/http"
++	"strconv"
++	"strings"
++
++	"github.com/QuantumNous/new-api/model"
++	latticetrace "github.com/QuantumNous/new-api/pkg/latticetrace"
++
++	"github.com/gin-gonic/gin"
++)
++
++// latticeUsageRow 是给 shuttle 同步按钮用的最小字段集：够算渠道×模型用量，
++// 不带正文、不带 IP、不带任何用户身份信息。
++type latticeUsageRow struct {
++	Id               int    `json:"id"`
++	RequestId        string `json:"request_id"`
++	CreatedAt        int64  `json:"created_at"`
++	ChannelId        int    `json:"channel_id"`
++	ChannelName      string `json:"channel_name"`
++	ModelName        string `json:"model_name"`
++	PromptTokens     int    `json:"prompt_tokens"`
++	CompletionTokens int    `json:"completion_tokens"`
++	Quota            int    `json:"quota"`
++	IsStream         bool   `json:"is_stream"`
++	UseTime          int    `json:"use_time"`
++}
++
++// ExportLatticeUsage 让 shuttle 按游标拉取消费日志，用于补齐实时埋点的遗漏。
++// 鉴权用独立的 SyncToken，不共用站长登录态；令牌为空时直接拒绝。
++func ExportLatticeUsage(c *gin.Context) {
++	cfg := latticetrace.ConfigSnapshot()
++	token := strings.TrimSpace(c.GetHeader("Authorization"))
++	token = strings.TrimSpace(strings.TrimPrefix(token, "Bearer "))
++	if cfg.SyncToken == "" {
++		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "sync token not configured"})
++		return
++	}
++	if token != cfg.SyncToken {
++		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "invalid sync token"})
++		return
++	}
++
++	from := parseInt64Query(c, "from", 0)
++	to := parseInt64Query(c, "to", 0)
++	cursor := parseInt64Query(c, "cursor", 0)
++	limit := int(parseInt64Query(c, "limit", 500))
++	if limit <= 0 {
++		limit = 500
++	}
++	if limit > 1000 {
++		limit = 1000
++	}
++
++	tx := model.LOG_DB.Table("logs").
++		Select("logs.id, logs.request_id, logs.created_at, logs.channel_id, COALESCE(channels.name, '') AS channel_name, logs.model_name, logs.prompt_tokens, logs.completion_tokens, logs.quota, logs.is_stream, logs.use_time").
++		Joins("LEFT JOIN channels ON channels.id = logs.channel_id").
++		Where("logs.type = ?", 2).
++		Where("logs.id > ?", cursor)
++	if from > 0 {
++		tx = tx.Where("logs.created_at >= ?", from)
++	}
++	if to > 0 {
++		tx = tx.Where("logs.created_at <= ?", to)
++	}
++
++	rows := make([]latticeUsageRow, 0, limit)
++	if err := tx.Order("logs.id asc").Limit(limit).Scan(&rows).Error; err != nil {
++		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
++		return
++	}
++
++	var earliest int64
++	_ = model.LOG_DB.Table("logs").Where("type = ?", 2).Select("COALESCE(MIN(created_at), 0)").Scan(&earliest).Error
++
++	next := int64(0)
++	if len(rows) == limit {
++		next = int64(rows[len(rows)-1].Id)
++	}
++
++	c.JSON(http.StatusOK, gin.H{
++		"success":  true,
++		"rows":     rows,
++		"next":     next,
++		"earliest": earliest,
++	})
++}
++
++func parseInt64Query(c *gin.Context, key string, def int64) int64 {
++	raw := strings.TrimSpace(c.Query(key))
++	if raw == "" {
++		return def
++	}
++	v, err := strconv.ParseInt(raw, 10, 64)
++	if err != nil {
++		return def
++	}
++	return v
++}
 diff --git a/controller/relay.go b/controller/relay.go
-index c6156ced1..be1a20e96 100644
+index c6156ced1..ab76476ab 100644
 --- a/controller/relay.go
 +++ b/controller/relay.go
 @@ -17,6 +17,7 @@ import (
@@ -280,7 +401,7 @@ index c6156ced1..be1a20e96 100644
  	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
  	"github.com/QuantumNous/new-api/relay"
  	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
-@@ -163,6 +164,48 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
+@@ -163,6 +164,52 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
  	}
  	relayInfo.SetRequestPluginIngress(ingressSteps, ingressRecord)
  
@@ -298,18 +419,22 @@ index c6156ced1..be1a20e96 100644
 +		}
 +		defer func() {
 +			span := latticetrace.RelaySpan{
-+				RequestID:    relayInfo.RequestId,
-+				Model:        relayInfo.OriginModelName,
-+				Group:        relayInfo.UsingGroup,
-+				TokenID:      relayInfo.TokenId,
-+				UserID:       relayInfo.UserId,
-+				ChannelID:    relayInfo.ChannelId,
-+				IsStream:     relayInfo.IsStream,
-+				SessionID:    c.GetHeader("X-Session-Id"),
-+				PromptTokens: common.GetContextKeyInt(c, constant.ContextKeyPromptTokens),
-+				Start:        relayInfo.StartTime,
-+				End:          time.Now(),
-+				StatusCode:   http.StatusOK,
++				RequestID:     relayInfo.RequestId,
++				Model:         relayInfo.OriginModelName,
++				Group:         relayInfo.UsingGroup,
++				TokenID:       relayInfo.TokenId,
++				UserID:        relayInfo.UserId,
++				ChannelID:     relayInfo.ChannelId,
++				ChannelName:   common.GetContextKeyString(c, constant.ContextKeyChannelName),
++				UpstreamModel: relayInfo.UpstreamModelName,
++				IsStream:      relayInfo.IsStream,
++				SessionID:     c.GetHeader("X-Session-Id"),
++				PromptTokens:  common.GetContextKeyInt(c, constant.ContextKeyPromptTokens),
++				OutputTokens:  common.GetContextKeyInt(c, constant.ContextKeyCompletionTokens),
++				Quota:         latticeQuota(c, relayInfo),
++				Start:         relayInfo.StartTime,
++				End:           time.Now(),
++				StatusCode:    http.StatusOK,
 +			}
 +			if newAPIError != nil {
 +				span.StatusCode = newAPIError.StatusCode
@@ -329,6 +454,24 @@ index c6156ced1..be1a20e96 100644
  	defer func() {
  		recovered := recover()
  		resultErr := newAPIError
+@@ -1021,3 +1068,17 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
+ 	}
+ 	return stop
+ }
++
++// latticeQuota 返回本次请求实际结算额度：优先取文本计费写入的 ctx 值（含 0 值），
++// 否则回落到通用计费路径挂在 relayInfo 上的值（embedding / 图像等非 chat 路径）。
++func latticeQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) int {
++	if v, ok := common.GetContextKey(c, constant.ContextKeyActualQuota); ok && v != nil {
++		if q, ok2 := v.(int); ok2 {
++			return q
++		}
++	}
++	if relayInfo != nil {
++		return relayInfo.LatticeQuota
++	}
++	return 0
++}
 diff --git a/main.go b/main.go
 index 5ac35f7ac..bebf3f2d9 100644
 --- a/main.go
@@ -448,10 +591,10 @@ index 000000000..a69979f3f
 +}
 diff --git a/pkg/latticetrace/latticetrace.go b/pkg/latticetrace/latticetrace.go
 new file mode 100644
-index 000000000..00fa8477b
+index 000000000..1893c0d3d
 --- /dev/null
 +++ b/pkg/latticetrace/latticetrace.go
-@@ -0,0 +1,567 @@
+@@ -0,0 +1,584 @@
 +// Package latticetrace 把 new-api 的每一次真实转发，变成一条 OTLP span 送给 Lattice shuttle。
 +//
 +// 设计约束（openspec/changes/007-newapi-lattice-trace、008-newapi-shuttle-config-ui）：
@@ -482,21 +625,26 @@ index 000000000..00fa8477b
 +
 +// RelaySpan 是一次转发结束后可以对外说的事实。
 +type RelaySpan struct {
-+	RequestID    string
-+	Model        string
-+	Group        string
-+	TokenID      int
-+	UserID       int
-+	ChannelID    int
-+	IsStream     bool
-+	SessionID    string
-+	PromptTokens int
-+	OutputTokens int
-+	Start        time.Time
-+	End          time.Time
-+	StatusCode   int
-+	ErrorCode    string
-+	ErrorMessage string
++	RequestID string
++	Model     string
++	Group     string
++	TokenID   int
++	UserID    int
++	ChannelID int
++	// ChannelName / UpstreamModel / Quota 供 shuttle 侧做渠道×模型用量统计。
++	// 三者都来自转发路径上已有的事实，不做任何额外查询。
++	ChannelName   string
++	UpstreamModel string
++	Quota         int
++	IsStream      bool
++	SessionID     string
++	PromptTokens  int
++	OutputTokens  int
++	Start         time.Time
++	End           time.Time
++	StatusCode    int
++	ErrorCode     string
++	ErrorMessage  string
 +	// 正文镜像：与发给上游的请求体、回给客户端的响应体同源，只截断、不改写。
 +	// 写入方按 CaptureSettings 的字节上限裁剪，这里拿到的已经是最终长度。
 +	RequestBody  string
@@ -518,6 +666,8 @@ index 000000000..00fa8477b
 +	CaptureBody bool `json:"capture_body"`
 +	// BodyMaxKB 是单侧正文的字节上限（KB）。
 +	BodyMaxKB int `json:"body_max_kb"`
++	// SyncToken 是 shuttle 拉取用量导出接口的独立令牌；为空时接口拒绝服务。
++	SyncToken string `json:"sync_token,omitempty"`
 +}
 +
 +const (
@@ -532,6 +682,7 @@ index 000000000..00fa8477b
 +	OptAuthToken   = "LatticeTrace.AuthToken"
 +	OptCaptureBody = "LatticeTrace.CaptureBody"
 +	OptBodyMaxKB   = "LatticeTrace.BodyMaxKB"
++	OptSyncToken   = "LatticeTrace.SyncToken"
 +
 +	defaultQueueSize   = 2048
 +	defaultBodyMaxKB   = 16
@@ -807,6 +958,12 @@ index 000000000..00fa8477b
 +			cfg.BodyMaxKB = n
 +		}
 +	}
++	if v := strings.TrimSpace(os.Getenv("LATTICE_TRACE_SYNC_TOKEN")); v != "" {
++		cfg.SyncToken = v
++	}
++	if v, ok := optionValue(OptSyncToken); ok {
++		cfg.SyncToken = strings.TrimSpace(v)
++	}
 +	if cfg.QueueSize <= 0 {
 +		cfg.QueueSize = defaultQueueSize
 +	}
@@ -954,6 +1111,9 @@ index 000000000..00fa8477b
 +	addInt("lattice.token_id", s.TokenID)
 +	addInt("lattice.user_id", s.UserID)
 +	addInt("lattice.channel_id", s.ChannelID)
++	addStr("lattice.channel_name", s.ChannelName)
++	addStr("lattice.upstream_model", s.UpstreamModel)
++	addInt("lattice.quota", s.Quota)
 +	addBool("lattice.stream", s.IsStream)
 +	addInt("lattice.status_code", s.StatusCode)
 +	addInt("lattice.latency_ms", int(end.Sub(start).Milliseconds()))
@@ -1019,11 +1179,25 @@ index 000000000..00fa8477b
 +	}
 +	return hex.EncodeToString(b)
 +}
+diff --git a/relay/common/relay_info.go b/relay/common/relay_info.go
+index c750e7872..cbfb0814d 100644
+--- a/relay/common/relay_info.go
++++ b/relay/common/relay_info.go
+@@ -106,6 +106,9 @@ type RelayInfo struct {
+ 	// aliases never participate in channel selection or upstream routing.
+ 	BillingModelName string
+ 
++	// LatticeQuota 用量统计：本次请求实际结算额度，供无 gin.Context 的计费路径回填埋点。
++	LatticeQuota int
++
+ 	RequestURLPath     string
+ 	RequestHeaders     map[string]string
+ 	ShouldIncludeUsage bool
 diff --git a/router/api-router.go b/router/api-router.go
-index 46195c29c..89904163c 100644
+index 46195c29c..1d6f1b2b0 100644
 --- a/router/api-router.go
 +++ b/router/api-router.go
-@@ -209,6 +209,15 @@ func SetApiRouter(router *gin.Engine) {
+@@ -209,6 +209,21 @@ func SetApiRouter(router *gin.Engine) {
  		apiRouter.GET("/subscription/epay/notify", controller.SubscriptionEpayNotify)
  		apiRouter.GET("/subscription/epay/return", controller.SubscriptionEpayReturn)
  		apiRouter.POST("/subscription/epay/return", anonymousRequestBodyLimit, controller.SubscriptionEpayReturn)
@@ -1036,9 +1210,56 @@ index 46195c29c..89904163c 100644
 +			latticeTraceRoute.POST("/probe", controller.ProbeLatticeTrace)
 +		}
 +
++		// 用量导出：给 shuttle 同步按钮用，校验独立 SyncToken，不走站长鉴权。
++		latticeUsageRoute := apiRouter.Group("/lattice/usage")
++		{
++			latticeUsageRoute.GET("/export", controller.ExportLatticeUsage)
++		}
++
  		optionRoute := apiRouter.Group("/option")
  		optionRoute.Use(middleware.RootAuth())
  		{
+diff --git a/service/quota.go b/service/quota.go
+index c58a825f3..50e8b3f33 100644
+--- a/service/quota.go
++++ b/service/quota.go
+@@ -380,6 +380,10 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
+ 		logger.LogError(ctx, common.LogText("error settling billing: %s", err.Error()))
+ 	}
+ 
++	// Lattice：结算完成，把本次真实用量留给埋点 defer 读取。
++	common.SetContextKey(ctx, constant.ContextKeyCompletionTokens, usage.CompletionTokens)
++	common.SetContextKey(ctx, constant.ContextKeyActualQuota, quota)
++
+ 	logModel := billingModelName
+ 	logContent = append(logContent, extraContent...)
+ 	other := GenerateAudioOtherInfo(ctx, relayInfo, usage, modelRatio, groupRatio,
+@@ -438,6 +442,9 @@ func PostConsumeQuota(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQu
+ }
+ 
+ func postConsumeQuotaWithResult(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQuota int, sendEmail bool) (result postConsumeQuotaResult, err error) {
++	if relayInfo != nil && quota != 0 {
++		relayInfo.LatticeQuota = quota
++	}
+ 
+ 	// 1) Consume from wallet quota OR subscription item
+ 	if relayInfo != nil && relayInfo.BillingSource == BillingSourceSubscription {
+diff --git a/service/text_quota.go b/service/text_quota.go
+index 03a0a3157..c0e2ab8f1 100644
+--- a/service/text_quota.go
++++ b/service/text_quota.go
+@@ -467,6 +467,11 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
+ 		logger.LogError(ctx, common.LogText("error settling billing: %s", err.Error()))
+ 	}
+ 
++	// Lattice：结算完成，把本次真实用量留给埋点 defer 读取（用量统计用）。
++	common.SetContextKey(ctx, constant.ContextKeyPromptTokens, usage.PromptTokens)
++	common.SetContextKey(ctx, constant.ContextKeyCompletionTokens, usage.CompletionTokens)
++	common.SetContextKey(ctx, constant.ContextKeyActualQuota, summary.Quota)
++
+ 	logModel := summary.ModelName
+ 	if strings.HasPrefix(logModel, "gpt-4-gizmo") {
+ 		logModel = "gpt-4-gizmo-*"
 diff --git a/web/src/features/system-settings/integrations/lattice-trace-section.tsx b/web/src/features/system-settings/integrations/lattice-trace-section.tsx
 new file mode 100644
 index 000000000..8f0d4b988

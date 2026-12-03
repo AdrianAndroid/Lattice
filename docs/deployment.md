@@ -439,3 +439,33 @@ POST /api/settings/probe          → openviking 200（/health）· langfuse 200
 - shuttle 侧（变更 015）从这两份正文里提炼「提问 / 回答」，浮层顺序：提问 → 回答 → 元数据
 - 二进制：交叉编译 `GOOS=linux GOARCH=amd64`，替换 `/opt/new-api-lattice/bin/new-api` 后 `docker restart new-api`；
   替换前留 `new-api.bak-<时分秒>`
+
+## 18. 渠道 × 模型用量统计（2026-12-03）
+
+需求：在 Lattice 观测链路里看到**每个渠道、每个模型**的 token 消耗与排行，且不能拖慢 new-api。
+
+数据两条腿，互不依赖：
+
+1. **实时**：new-api 埋点 span 新增 `lattice.channel_name` / `lattice.upstream_model` / `lattice.quota`，
+   并把此前从未赋值的 `OutputTokens` 补上；shuttle 在 `internal/ingest` 解包时顺手抽取写盘，无脑转发。
+2. **回补**：new-api 新增只读导出接口 `GET /api/lattice/usage/export`（游标分页、Bearer 令牌、`logs.type=2`、LEFT JOIN 渠道名），
+   shuttle 手动按钮或每日 03:10 拉一次，按 `request_id` 去重入库（72h TTL，40 万条上限）。
+
+new-api 侧只加字段和一个只读接口，不改业务逻辑。`quota` 与 `completion_tokens` 在**文本计费结算完成处**
+（`service/text_quota.go` `PostTextConsumeQuota` 的 `SettleBilling` 之后）写入 gin.Context；
+embedding / 图像等没有 ctx 的路径，由 `postConsumeQuotaWithResult` 把额度挂在 `relayInfo.LatticeQuota` 上兜底。
+
+shuttle 侧 `internal/usage` 纯 Go、无数据库、无新依赖：按天 JSONL（UTC+8 日切）、4096 缓冲 + 1s/512 行 flush、
+满了丢弃计数、按月区间聚合出「渠道 / 模型 / 渠道×模型 / 趋势 / 非 chat 单列」。同一「渠道 × 模型」下出现过的
+上游模型合并成一条展示串（超过 3 个折叠为「等 N 个」）。
+
+口径（用户拍板）：非 chat 单列默认折叠；请求数按 `request_id` 归并、重试单列；流式缺 usage 标「未知」不估算；
+自然月区间；只显示 `quota` 原值不做金钱折算；永久保留；不做 CSV 导出。
+
+页面：`http://192.168.2.2:8098/usage.html`（首页 📊 用量）。概览 + 渠道排行 + 模型排行 + 渠道×模型明细（可排序）+
+非 chat 折叠区 + 「同步」按钮（需 `X-Write-Token`，前端取 `sessionStorage['shuttle_write_token']`，设置页填写）。
+
+对账：`/api/usage?from=2026-11&to=2026-12` 的 totals 与 ECS `logs` 表 `sum(prompt_tokens)/sum(completion_tokens)/sum(quota)` 一致
+（2026-12-03 全量 2401 条：4,165,105 / 1,006,896 / 607,487,356）。
+
+变更文档：lattice `openspec/changes/019-usage-attrs/`、shuttle `openspec/changes/016-usage-stats/`。
