@@ -358,3 +358,26 @@ Langfuse  /api/public/traces → chat ark-code-latest，sessionId=lattice-final-
 OpenViking fs/ls viking://resources/lattice/traces/2026-12-02 → <trace>-<span>-chat-ark-code-latest.md（609B）
 资源数在 50s 内保持稳定，确认回路已断
 ```
+
+## 14. new-api 内的 shuttle 连接配置页（2026-12-03）
+
+配置不再只躺在环境变量里：**系统设置 → Operations → Lattice 追踪** 可改端点、开关、队列容量、上报超时、服务名，保存即生效（`option` 表 + `atomic.Pointer` 快照热切换），不重启容器。
+
+- 接口（全部 root 权限）：`GET/PUT /api/lattice/trace/config`、`GET /api/lattice/trace/status`、`POST /api/lattice/trace/probe`
+- 配置键：`LatticeTrace.{Enabled,Endpoint,QueueSize,TimeoutMs,ServiceName,AuthUser,AuthPass,AuthToken}`；未配置的键回落 `LATTICE_TRACE_*`
+- 状态：发送/失败/丢弃、队列水位、最近成功时间、最近错误、耗时 p50/p95；进程内统计，重启清零
+- 鉴权字段（Basic / Bearer）已预留，shuttle 的 ingest 端**尚未**启用校验，填了只影响出站请求头
+- 不做采样：采样会给每条请求加一次原子操作，按"不影响性能"的约束放弃
+
+实测（2026-12-03，`v1.0.0-rc.52-lattice`）：
+
+```
+GET  config            → 200，endpoint=http://172.17.0.1:50004/v1/traces
+PUT  enabled=false/true → stats.enabled 立即跟随，无重启
+POST probe             → 200 / ok / 12ms
+真实 chat              → sent 递增、failed=0、last_success_at 更新
+shuttle metrics        → received 792 / forwarded_ok 1112 / dropped 0 / failed 0
+A/B 300×2（404 快路径） → 关 p50 9.82ms / 开 p50 9.59ms（差值在噪声内）
+```
+
+代码以补丁形式归在 `patches/new-api-lattice/lattice-trace.patch`（基线 `04dfcbb71`），升级上游时按该目录 README 重打。ECS 保留替换前二进制 `/opt/new-api-lattice/bin/new-api.bak-20261203-093339`。
