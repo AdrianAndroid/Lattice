@@ -591,10 +591,10 @@ index 000000000..a69979f3f
 +}
 diff --git a/pkg/latticetrace/latticetrace.go b/pkg/latticetrace/latticetrace.go
 new file mode 100644
-index 000000000..1893c0d3d
+index 000000000..b7d7dc27b
 --- /dev/null
 +++ b/pkg/latticetrace/latticetrace.go
-@@ -0,0 +1,584 @@
+@@ -0,0 +1,596 @@
 +// Package latticetrace 把 new-api 的每一次真实转发，变成一条 OTLP span 送给 Lattice shuttle。
 +//
 +// 设计约束（openspec/changes/007-newapi-lattice-trace、008-newapi-shuttle-config-ui）：
@@ -1123,10 +1123,22 @@ index 000000000..1893c0d3d
 +	addStr("lattice.request_body", s.RequestBody)
 +	addStr("lattice.response_body", s.ResponseBody)
 +
++	// Langfuse 原生字段：只有这几个键才会被渲染成 Input / Output / 用户 / 会话，
++	// 自定义的 lattice.* 只会当 metadata 折叠显示。
++	if s.UserID > 0 {
++		addStr("user.id", strconv.Itoa(s.UserID))
++	}
++	addStr("langfuse.observation.input", s.RequestBody)
++	addStr("langfuse.observation.output", s.ResponseBody)
++
 +	name := "chat"
 +	if s.Model != "" {
 +		name = "chat " + s.Model
 +	}
++	if s.ChannelName != "" {
++		name = name + " @" + s.ChannelName
++	}
++	addStr("langfuse.trace.name", name)
 +
 +	span := map[string]any{
 +		"traceId":           traceID,
