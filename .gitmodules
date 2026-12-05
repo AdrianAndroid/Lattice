@@ -10,3 +10,7 @@
 	path = vendor/langfuse
 	url = git@github.com:AdrianAndroid/langfuse.git
 	branch = lattice
+[submodule "shuttle"]
+	path = shuttle
+	url = git@github.com:AdrianAndroid/shuttle.git
+	branch = lattice
